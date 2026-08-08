@@ -10,6 +10,7 @@
 import type { Query } from 'firebase-admin/firestore';
 import { getLogsDb } from '@/firebase/admin';
 import { requirePlatformPermission } from '@/firebase/claims';
+import { logPlatformAudit } from '@/lib/platform-audit';
 import type { AuditLog } from '@/lib/types';
 
 export type AuditLogRow = AuditLog & { id: string };
@@ -43,21 +44,17 @@ export async function listAuditLogs(input: {
   }
 }
 
-/** Marca un log como revisado/solucionado (o lo desmarca). */
-export async function setLogResolved(input: {
+/** Marca un log como resuelto ELIMINÁNDOLO del registro. */
+export async function resolveAndDeleteLog(input: {
   idToken: string;
   id: string;
-  resolved: boolean;
 }): Promise<{ success: boolean; error?: string }> {
   try {
     const caller = await requirePlatformPermission(input.idToken, 'audit:read');
-    await getLogsDb().collection('auditLogs').doc(input.id).update(
-      input.resolved
-        ? { resolved: true, resolvedBy: caller.email || caller.uid, resolvedAt: new Date().toISOString() }
-        : { resolved: false, resolvedBy: null, resolvedAt: null }
-    );
+    await getLogsDb().collection('auditLogs').doc(input.id).delete();
+    await logPlatformAudit(caller, 'log:resolved_deleted', { id: input.id });
     return { success: true };
   } catch (e: any) {
-    return { success: false, error: e?.message || 'No se pudo actualizar el log.' };
+    return { success: false, error: e?.message || 'No se pudo eliminar el log.' };
   }
 }

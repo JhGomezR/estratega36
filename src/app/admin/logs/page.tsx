@@ -16,8 +16,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
-import { listAuditLogs, setLogResolved, type AuditLogRow } from './actions';
+import { listAuditLogs, resolveAndDeleteLog, type AuditLogRow } from './actions';
 
 const CAT_LABEL: Record<string, string> = { audit: 'Auditoría', security: 'Seguridad', system: 'Sistema' };
 function CategoryBadge({ category }: { category?: string }) {
@@ -48,6 +52,8 @@ export default function LogsPage() {
   const [logs, setLogs] = React.useState<AuditLogRow[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [detail, setDetail] = React.useState<AuditLogRow | null>(null);
+  const [toResolve, setToResolve] = React.useState<AuditLogRow | null>(null);
+  const [resolving, setResolving] = React.useState(false);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -77,16 +83,21 @@ export default function LogsPage() {
     15
   );
 
-  const toggleResolved = async (l: AuditLogRow, resolved: boolean) => {
-    setLogs((prev) => prev.map((x) => (x.id === l.id ? { ...x, resolved } : x)));
+  const confirmResolve = async () => {
+    if (!toResolve) return;
+    setResolving(true);
     try {
       const t = await auth.currentUser?.getIdToken();
-      if (!t) return;
-      const res = await setLogResolved({ idToken: t, id: l.id, resolved });
-      if (!res.success) { toast({ variant: 'destructive', title: 'Error', description: res.error }); load(); }
+      if (!t) throw new Error('Sesión no disponible.');
+      const res = await resolveAndDeleteLog({ idToken: t, id: toResolve.id });
+      if (!res.success) { toast({ variant: 'destructive', title: 'Error', description: res.error }); return; }
+      setLogs((prev) => prev.filter((x) => x.id !== toResolve.id));
+      toast({ variant: 'success', title: 'Resuelto', description: 'El log se marcó como resuelto y se eliminó.' });
+      setToResolve(null);
     } catch (e: any) {
       toast({ variant: 'destructive', title: 'Error', description: e.message });
-      load();
+    } finally {
+      setResolving(false);
     }
   };
 
@@ -105,7 +116,7 @@ export default function LogsPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Auditoría y seguridad</h1>
-          <p className="text-muted-foreground">Acciones (auditoría), eventos de seguridad y de sistema. Marca cada log como resuelto al revisarlo.</p>
+          <p className="text-muted-foreground">Acciones (auditoría), eventos de seguridad y de sistema. Al marcar un log como resuelto se elimina del registro.</p>
         </div>
         <Button variant="outline" onClick={load} disabled={loading}>
           {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
@@ -167,7 +178,7 @@ export default function LogsPage() {
                     </TableCell></TableRow>
                   )}
                   {paged.pageItems.map((l) => (
-                    <TableRow key={l.id} data-state={l.resolved ? 'selected' : undefined}>
+                    <TableRow key={l.id}>
                       <TableCell className="whitespace-nowrap text-sm">{formatDateTime(l.timestamp)}</TableCell>
                       <TableCell><CategoryBadge category={l.category} /></TableCell>
                       <TableCell className="text-sm">
@@ -180,10 +191,10 @@ export default function LogsPage() {
                       <TableCell className="font-mono text-xs text-muted-foreground">{l.ipAddress || '—'}</TableCell>
                       <TableCell className="text-center">
                         <Checkbox
-                          checked={!!l.resolved}
-                          onCheckedChange={(v) => toggleResolved(l, !!v)}
+                          checked={false}
+                          onCheckedChange={(v) => v && setToResolve(l)}
                           aria-label="Marcar como resuelto"
-                          title={l.resolved ? `Resuelto por ${l.resolvedBy || ''}` : 'Marcar como revisado/solucionado'}
+                          title="Marcar como revisado/solucionado (elimina el log)"
                         />
                       </TableCell>
                       <TableCell className="text-right">
@@ -212,9 +223,6 @@ export default function LogsPage() {
           <div className="space-y-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <CategoryBadge category={detail?.category} />
-              {detail?.resolved
-                ? <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">Resuelto{detail.resolvedBy ? ` · ${detail.resolvedBy}` : ''}</Badge>
-                : <Badge variant="outline">Pendiente</Badge>}
             </div>
             {(detail?.ipAddress || detail?.geo?.city) && (
               <p className="text-muted-foreground">
@@ -228,6 +236,29 @@ export default function LogsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={toResolve !== null} onOpenChange={(o) => !o && !resolving && setToResolve(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Marcar como resuelto?</AlertDialogTitle>
+            <AlertDialogDescription>
+              El log <span className="font-mono text-foreground">{toResolve?.action}</span>
+              {' '}se eliminará permanentemente del registro. Esta acción no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={resolving}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); confirmResolve(); }}
+              disabled={resolving}
+              className="bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              {resolving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Resolver y eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
