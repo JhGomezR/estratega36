@@ -96,19 +96,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         {/* Cabecera / marca */}
         <div className="flex h-16 shrink-0 items-center lg:h-[72px]">
           {collapsed ? (
-            <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <ShieldCheck className="h-5 w-5" />
-            </span>
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src="/brand/estratega-mark.svg" alt="Estratega 360" className="mx-auto h-9 w-9" />
           ) : branding?.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={branding.logoUrl} alt="Logo" className="h-9 w-auto object-contain" />
           ) : (
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                <ShieldCheck className="h-5 w-5" />
-              </span>
-              <span className="text-theme-xl font-semibold tracking-tight text-foreground">Control Plane</span>
-            </div>
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src="/brand/estratega-logo.svg" alt="Estratega 360" className="h-9 w-auto" />
           )}
         </div>
 

@@ -175,9 +175,8 @@ export default function LoginPage() {
                   />
                 </div>
              ) : (
-                <div className="flex justify-center items-center gap-2 mb-4">
-                   <IconEstratega className="h-8 w-8 text-primary" />
-                   <h1 className="text-3xl font-bold">{brandingSettings?.appName || 'EstrategaCRM'}</h1>
+                <div className="mb-4 flex justify-center">
+                  <Image src="/brand/estratega-logo.svg" alt="Estratega 360" width={230} height={46} className="h-12 w-auto" unoptimized priority />
                 </div>
              )}
             <p className="text-balance text-muted-foreground">
