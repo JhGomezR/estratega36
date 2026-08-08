@@ -23,6 +23,7 @@ import { useRouter } from "next/navigation";
 import { signInWithEmailAndPassword, sendPasswordResetEmail, type Auth, type User } from "firebase/auth";
 import { doc } from "firebase/firestore";
 import type { BrandingSettings } from "@/lib/types";
+import { reportLoginFailure } from "./actions";
 import { logAuditEvent } from "@/lib/audit-log-client";
 
 const loginFormSchema = z.object({
@@ -86,6 +87,8 @@ export default function LoginPage() {
       router.push("/");
     } catch (error: any) {
       console.error(error);
+      // Registrar el intento fallido como evento de seguridad (best-effort).
+      void reportLoginFailure({ email: data.email, reason: error?.code || 'unknown' });
       let description = "Ocurrió un error inesperado.";
       if (error.code === 'auth/invalid-credential' || error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') {
         description = "Las credenciales son incorrectas. Por favor, verifica tu correo y contraseña.";

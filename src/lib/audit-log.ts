@@ -3,6 +3,7 @@
 
 import { getCallerContext } from '@/firebase/authz';
 import { getLogsDb } from '@/firebase/admin';
+import { logExpiry } from '@/lib/central-log';
 import type { AuditLog } from '@/lib/types';
 import { headers } from 'next/headers';
 
@@ -82,11 +83,14 @@ export async function logAudit(
     // This will get the proxy-forwarded IP in production, or the direct IP in local dev.
     const ip = headersList.get('x-forwarded-for') || '127.0.0.1';
 
-    const logEntry: AuditLog = {
+    const logEntry = {
       // NEVER a client-supplied id: the uid comes from the verified token.
       userId: ctx.uid,
       // Etiqueta de tenant (o 'platform') para el visor central unificado.
       tenantId: ctx.tenantId ?? 'platform',
+      category: 'audit',
+      resolved: false,
+      expireAt: logExpiry(),
       ...(ctx.email ? { userEmail: ctx.email } : {}),
       action,
       timestamp: new Date().toISOString(),

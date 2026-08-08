@@ -22,6 +22,7 @@ import {
 } from '@/firebase/gcp-firestore-admin';
 import { slugify } from '@/lib/slug';
 import { logPlatformAudit } from '@/lib/platform-audit';
+import { logSystem } from '@/lib/central-log';
 import { addCycle, planPriceFor, isOverdue, type BillingCycle } from '@/lib/billing';
 import type { TenantStatus, TenantBilling } from '@/lib/types';
 
@@ -205,6 +206,7 @@ export async function provisionTenant(
     return { success: true, tenantId };
   } catch (error: any) {
     console.error(`Provisioning failed for tenant "${tenantId}":`, error?.message);
+    void logSystem('tenant_provision_failed', { tenantId, error: error?.message || 'error' });
     // Leave a clear failed state for operator remediation (DB/user may need cleanup).
     await tenantRef.update({ status: 'failed' as TenantStatus }).catch(() => {});
     return { success: false, error: error?.message || 'Falló el aprovisionamiento del tenant.' };

@@ -14,6 +14,7 @@
  */
 
 import { adminAuth, adminDb } from '@/firebase/admin';
+import { logSecurity } from '@/lib/central-log';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 
 export interface PlatformClaims {
@@ -58,6 +59,10 @@ export async function verifyCaller(idToken: string | undefined | null): Promise<
 export async function requirePlatformAdmin(idToken: string | undefined | null): Promise<DecodedIdToken> {
   const decoded = await verifyCaller(idToken);
   if (decoded.platformAdmin !== true) {
+    // Acceso no autorizado al Control Plane por un usuario autenticado.
+    void logSecurity({ uid: decoded.uid, email: decoded.email }, 'unauthorized_admin_access', {
+      tenantId: decoded.tenantId ?? null,
+    });
     throw new Error('No autorizado: se requiere acceso de plataforma.');
   }
   return decoded;
@@ -82,6 +87,7 @@ export async function requirePlatformPermission(
   const name = (role?.name || '').toLowerCase();
   const perms = role?.permissions || [];
   if (name.includes('super') || name.includes('admin') || perms.includes(permission)) return decoded;
+  void logSecurity({ uid: decoded.uid, email: decoded.email }, 'permission_denied', { permission });
   throw new Error('No autorizado: tu rol de plataforma no incluye este permiso.');
 }
 

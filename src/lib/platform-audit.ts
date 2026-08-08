@@ -9,6 +9,7 @@
  */
 
 import { getLogsDb } from '@/firebase/admin';
+import { logExpiry } from '@/lib/central-log';
 
 export async function logPlatformAudit(
   actor: { uid: string; email?: string | null },
@@ -17,11 +18,14 @@ export async function logPlatformAudit(
 ): Promise<void> {
   try {
     await getLogsDb().collection('auditLogs').add({
+      category: 'audit',
       userId: actor.uid,
       tenantId: 'platform',
       ...(actor.email ? { userEmail: actor.email } : {}),
       action,
       timestamp: new Date().toISOString(),
+      resolved: false,
+      expireAt: logExpiry(),
       ...(details ? { details } : {}),
     });
   } catch (error) {

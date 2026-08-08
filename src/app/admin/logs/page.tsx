@@ -14,9 +14,18 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
-import { listAuditLogs, type AuditLogRow } from './actions';
+import { listAuditLogs, setLogResolved, type AuditLogRow } from './actions';
+
+const CAT_LABEL: Record<string, string> = { audit: 'Auditoría', security: 'Seguridad', system: 'Sistema' };
+function CategoryBadge({ category }: { category?: string }) {
+  const c = category || 'audit';
+  if (c === 'security') return <Badge className="bg-orange-500 text-white hover:bg-orange-500">Seguridad</Badge>;
+  if (c === 'system') return <Badge className="bg-blue-600 text-white hover:bg-blue-600">Sistema</Badge>;
+  return <Badge variant="secondary">Auditoría</Badge>;
+}
 
 export default function LogsPage() {
   const auth = useAuth();
@@ -35,6 +44,7 @@ export default function LogsPage() {
   }, [tenants]);
 
   const [scope, setScope] = React.useState('all');
+  const [category, setCategory] = React.useState('all');
   const [logs, setLogs] = React.useState<AuditLogRow[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [detail, setDetail] = React.useState<AuditLogRow | null>(null);
@@ -56,11 +66,29 @@ export default function LogsPage() {
 
   React.useEffect(() => { if (canView) load(); }, [canView, load]);
 
+  const filtered = React.useMemo(
+    () => (category === 'all' ? logs : logs.filter((l) => (l.category || 'audit') === category)),
+    [logs, category]
+  );
+
   const paged = usePagedSearch(
-    logs,
-    (l) => `${l.action} ${l.userEmail || ''} ${l.userId} ${tenantName[l.tenantId || ''] || l.tenantId || ''} ${l.ipAddress || ''}`,
+    filtered,
+    (l) => `${l.action} ${l.userEmail || ''} ${l.userId} ${tenantName[l.tenantId || ''] || l.tenantId || ''} ${l.ipAddress || ''} ${CAT_LABEL[l.category || 'audit']}`,
     15
   );
+
+  const toggleResolved = async (l: AuditLogRow, resolved: boolean) => {
+    setLogs((prev) => prev.map((x) => (x.id === l.id ? { ...x, resolved } : x)));
+    try {
+      const t = await auth.currentUser?.getIdToken();
+      if (!t) return;
+      const res = await setLogResolved({ idToken: t, id: l.id, resolved });
+      if (!res.success) { toast({ variant: 'destructive', title: 'Error', description: res.error }); load(); }
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Error', description: e.message });
+      load();
+    }
+  };
 
   if (!canView) {
     return (
@@ -76,8 +104,8 @@ export default function LogsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Auditoría</h1>
-          <p className="text-muted-foreground">Registro de acciones de operadores de plataforma y de los tenants.</p>
+          <h1 className="text-3xl font-bold tracking-tight">Auditoría y seguridad</h1>
+          <p className="text-muted-foreground">Acciones (auditoría), eventos de seguridad y de sistema. Marca cada log como resuelto al revisarlo.</p>
         </div>
         <Button variant="outline" onClick={load} disabled={loading}>
           {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
@@ -92,8 +120,17 @@ export default function LogsPage() {
             <CardDescription>Selecciona el ámbito (plataforma o un tenant). Muestra los más recientes.</CardDescription>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
+            <Select value={category} onValueChange={setCategory}>
+              <SelectTrigger className="h-9 w-full sm:w-44"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas las categorías</SelectItem>
+                <SelectItem value="audit">Auditoría</SelectItem>
+                <SelectItem value="security">Seguridad</SelectItem>
+                <SelectItem value="system">Sistema</SelectItem>
+              </SelectContent>
+            </Select>
             <Select value={scope} onValueChange={setScope}>
-              <SelectTrigger className="h-9 w-full sm:w-64"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-9 w-full sm:w-56"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todos los ámbitos</SelectItem>
                 <SelectItem value="platform">Plataforma (Control Plane)</SelectItem>
@@ -114,22 +151,25 @@ export default function LogsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead className="min-w-[160px]">Fecha</TableHead>
-                    <TableHead className="min-w-[140px]">Ámbito</TableHead>
-                    <TableHead className="min-w-[200px]">Usuario</TableHead>
+                    <TableHead className="min-w-[110px]">Categoría</TableHead>
+                    <TableHead className="min-w-[130px]">Ámbito</TableHead>
+                    <TableHead className="min-w-[190px]">Usuario</TableHead>
                     <TableHead className="min-w-[160px]">Acción</TableHead>
-                    <TableHead className="min-w-[120px]">IP</TableHead>
+                    <TableHead className="min-w-[110px]">IP</TableHead>
+                    <TableHead className="text-center">Resuelto</TableHead>
                     <TableHead className="text-right">Detalle</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paged.total === 0 && (
-                    <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                      {paged.query ? 'No se encontraron eventos.' : 'Sin eventos registrados en este ámbito.'}
+                    <TableRow><TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                      {paged.query ? 'No se encontraron eventos.' : 'Sin eventos en esta vista.'}
                     </TableCell></TableRow>
                   )}
                   {paged.pageItems.map((l) => (
-                    <TableRow key={l.id}>
+                    <TableRow key={l.id} data-state={l.resolved ? 'selected' : undefined}>
                       <TableCell className="whitespace-nowrap text-sm">{formatDateTime(l.timestamp)}</TableCell>
+                      <TableCell><CategoryBadge category={l.category} /></TableCell>
                       <TableCell className="text-sm">
                         {l.tenantId === 'platform'
                           ? <Badge variant="secondary">Plataforma</Badge>
@@ -138,6 +178,14 @@ export default function LogsPage() {
                       <TableCell className="text-sm">{l.userEmail || <span className="font-mono text-xs text-muted-foreground">{l.userId}</span>}</TableCell>
                       <TableCell><Badge variant="secondary" className="font-mono text-xs">{l.action}</Badge></TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground">{l.ipAddress || '—'}</TableCell>
+                      <TableCell className="text-center">
+                        <Checkbox
+                          checked={!!l.resolved}
+                          onCheckedChange={(v) => toggleResolved(l, !!v)}
+                          aria-label="Marcar como resuelto"
+                          title={l.resolved ? `Resuelto por ${l.resolvedBy || ''}` : 'Marcar como revisado/solucionado'}
+                        />
+                      </TableCell>
                       <TableCell className="text-right">
                         <Button variant="ghost" size="icon" onClick={() => setDetail(l)}><Eye className="h-4 w-4" /></Button>
                       </TableCell>
@@ -162,6 +210,12 @@ export default function LogsPage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <CategoryBadge category={detail?.category} />
+              {detail?.resolved
+                ? <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">Resuelto{detail.resolvedBy ? ` · ${detail.resolvedBy}` : ''}</Badge>
+                : <Badge variant="outline">Pendiente</Badge>}
+            </div>
             {(detail?.ipAddress || detail?.geo?.city) && (
               <p className="text-muted-foreground">
                 {detail?.ipAddress}{detail?.geo?.city ? ` · ${detail.geo.city}, ${detail.geo.country}` : ''}

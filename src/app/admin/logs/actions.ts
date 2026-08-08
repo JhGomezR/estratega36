@@ -33,9 +33,31 @@ export async function listAuditLogs(input: {
         : col.orderBy('timestamp', 'desc');
 
     const snap = await query.limit(limit).get();
-    const logs: AuditLogRow[] = snap.docs.map((d) => ({ id: d.id, ...(d.data() as AuditLog) }));
+    const logs: AuditLogRow[] = snap.docs.map((d) => {
+      const { expireAt, ...rest } = d.data() as AuditLog & { expireAt?: unknown };
+      return { id: d.id, ...rest };
+    });
     return { logs };
   } catch (e: any) {
     return { error: e?.message || 'No se pudieron cargar los logs.' };
+  }
+}
+
+/** Marca un log como revisado/solucionado (o lo desmarca). */
+export async function setLogResolved(input: {
+  idToken: string;
+  id: string;
+  resolved: boolean;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const caller = await requirePlatformPermission(input.idToken, 'audit:read');
+    await getLogsDb().collection('auditLogs').doc(input.id).update(
+      input.resolved
+        ? { resolved: true, resolvedBy: caller.email || caller.uid, resolvedAt: new Date().toISOString() }
+        : { resolved: false, resolvedBy: null, resolvedAt: null }
+    );
+    return { success: true };
+  } catch (e: any) {
+    return { success: false, error: e?.message || 'No se pudo actualizar el log.' };
   }
 }

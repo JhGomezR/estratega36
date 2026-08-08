@@ -49,6 +49,8 @@ const nextConfig = {
   // runtime on the server. This also avoids an ESM re-export bundling bug in
   // @genkit-ai/google-genai (TaskTypeSchema) under Next 14's webpack.
   experimental: {
+    // Habilita src/instrumentation.ts (evento de sistema "startup").
+    instrumentationHook: true,
     serverComponentsExternalPackages: [
       'genkit',
       '@genkit-ai/google-genai',

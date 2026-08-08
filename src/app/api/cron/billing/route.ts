@@ -8,6 +8,7 @@
  */
 
 import { sweepOverdueTenants } from '@/lib/billing-sweep';
+import { logSystem } from '@/lib/central-log';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,8 +24,10 @@ export async function GET(req: Request) {
   }
   try {
     const suspended = await sweepOverdueTenants('system:cron');
+    await logSystem('cron_billing_run', { suspended });
     return Response.json({ ok: true, suspended });
   } catch (e: any) {
+    await logSystem('cron_billing_error', { error: e?.message || 'error' });
     return Response.json({ ok: false, error: e?.message || 'Error en el barrido.' }, { status: 500 });
   }
 }

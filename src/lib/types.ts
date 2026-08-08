@@ -447,6 +447,12 @@ export type AuditLog = {
     userId: string;
     /** Tenant al que pertenece la acción; `'platform'` para acciones del admin. */
     tenantId?: string;
+    /** Categoría del log. Ausente = 'audit' (compat). */
+    category?: 'audit' | 'security' | 'system';
+    /** Revisado/solucionado desde el visor. */
+    resolved?: boolean;
+    resolvedBy?: string;
+    resolvedAt?: string;
     action: string;
     timestamp: string;
     details?: Record<string, any>;
