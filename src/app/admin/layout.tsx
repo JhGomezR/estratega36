@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Loader2, Building2, Users, ShieldCheck, BarChart3, Image as ImageIcon, Package, Bell, ScrollText, CircleDollarSign, Settings, MapPin, LogOut } from 'lucide-react';
+import { Loader2, Building2, Users, ShieldCheck, BarChart3, Image as ImageIcon, Package, Bell, ScrollText, CircleDollarSign, Settings, MapPin, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useDoc, useMemoFirebase, usePlatformClaims, useTenantResolution } from '@/firebase';
 import { usePlatformPermissions } from '@/hooks/usePlatformPermissions';
 import { signOut } from 'firebase/auth';
@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { isOverdue } from '@/lib/billing';
 import type { Tenant, BrandingSettings } from '@/lib/types';
 import { Button } from '@/components/ui/button';
+import { ThemeToggle } from '@/components/layout/theme-toggle';
 
 type NavItem = { href: string; label: string; icon: typeof Building2; perm?: string };
 
@@ -61,6 +62,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const brandingRef = useMemoFirebase(() => (defaultDb ? doc(defaultDb, 'settings/branding') : null), [defaultDb]);
   const { data: branding } = useDoc<BrandingSettings>(brandingRef);
 
+  const [collapsed, setCollapsed] = React.useState(false);
+
   // The AuthGate already redirects non-operators, but guard defensively here too.
   const resolving = resolution.state === 'idle' || resolution.state === 'resolving';
 
@@ -78,16 +81,25 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  const menuItem = 'group relative flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-theme-sm font-medium transition-colors duration-200';
+  const menuItem = 'group relative flex w-full items-center gap-3 rounded-lg py-2.5 text-theme-sm font-medium transition-colors duration-200';
   const inactive = 'text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground';
   const active = 'bg-sidebar-accent text-sidebar-accent-foreground';
+  const iconBtn = 'inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground';
+  const logout = () => signOut(auth).then(() => router.push('/login'));
 
   return (
     <div className="flex min-h-screen bg-canvas">
-      <aside className="sticky top-0 flex h-screen w-[290px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-4">
+      <aside className={cn(
+        'sticky top-0 flex h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-300',
+        collapsed ? 'w-[84px] px-2' : 'w-[290px] px-4'
+      )}>
         {/* Cabecera / marca */}
         <div className="flex h-16 shrink-0 items-center lg:h-[72px]">
-          {branding?.logoUrl ? (
+          {collapsed ? (
+            <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <ShieldCheck className="h-5 w-5" />
+            </span>
+          ) : branding?.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={branding.logoUrl} alt="Logo" className="h-9 w-auto object-contain" />
           ) : (
@@ -107,24 +119,31 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             if (items.length === 0) return null;
             return (
               <div key={section.title} className="flex flex-col gap-1">
-                <h3 className="mb-1 px-3 text-theme-xs font-semibold uppercase leading-5 tracking-wider text-sidebar-muted">
-                  {section.title}
-                </h3>
+                {!collapsed && (
+                  <h3 className="mb-1 px-3 text-theme-xs font-semibold uppercase leading-5 tracking-wider text-sidebar-muted">
+                    {section.title}
+                  </h3>
+                )}
                 {items.map(({ href, label, icon: Icon }) => {
                   const isActive = pathname === href || pathname.startsWith(`${href}/`);
+                  const hasBadge = href === '/admin/billing' && overdueCount > 0;
                   return (
                     <Link
                       key={href}
                       href={href}
                       aria-current={isActive ? 'page' : undefined}
-                      className={cn(menuItem, isActive ? active : inactive)}
+                      title={collapsed ? label : undefined}
+                      className={cn(menuItem, collapsed ? 'justify-center px-0' : 'px-3', isActive ? active : inactive)}
                     >
                       <Icon className={cn('h-5 w-5 shrink-0 transition-colors', isActive ? 'text-sidebar-accent-foreground' : 'text-sidebar-muted')} />
-                      <span className="truncate">{label}</span>
-                      {href === '/admin/billing' && overdueCount > 0 && (
+                      {!collapsed && <span className="truncate">{label}</span>}
+                      {!collapsed && hasBadge && (
                         <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-destructive-foreground">
                           {overdueCount}
                         </span>
+                      )}
+                      {collapsed && hasBadge && (
+                        <span className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-destructive" />
                       )}
                     </Link>
                   );
@@ -133,18 +152,33 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             );
           })}
         </nav>
-
-        {/* Cerrar sesión */}
-        <div className="shrink-0 pb-6 pt-2">
-          <Button variant="outline" className="w-full" onClick={() => signOut(auth).then(() => router.push('/login'))}>
-            <LogOut className="mr-2 h-4 w-4" /> Cerrar sesión
-          </Button>
-        </div>
       </aside>
 
-      <main className="min-w-0 flex-1 p-6 md:p-8">
-        <div className="mx-auto w-full max-w-[1536px]">{children}</div>
-      </main>
+      {/* Columna derecha: navbar superior + contenido */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:px-6 lg:h-[72px]">
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'}
+            className={iconBtn}
+          >
+            {collapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
+          </button>
+
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <div className="mx-1 hidden h-6 w-px bg-border sm:block" />
+            <Button variant="outline" size="sm" onClick={logout}>
+              <LogOut className="mr-2 h-4 w-4" /> Cerrar sesión
+            </Button>
+          </div>
+        </header>
+
+        <main className="min-w-0 flex-1 p-6 md:p-8">
+          <div className="mx-auto w-full max-w-[1536px]">{children}</div>
+        </main>
+      </div>
     </div>
   );
 }
