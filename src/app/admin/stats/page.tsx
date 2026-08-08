@@ -5,11 +5,12 @@ import {
   ResponsiveContainer, AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from 'recharts';
-import { Loader2, Building2, CheckCircle2, AlertTriangle, Wallet, TrendingUp, Users } from 'lucide-react';
+import { Loader2, Building2, CheckCircle2, AlertTriangle, Wallet, TrendingUp, Users, Columns2, Maximize2 } from 'lucide-react';
 import { collection } from 'firebase/firestore';
 import { useAuth, useCollection, useDefaultDb, useMemoFirebase } from '@/firebase';
 import type { Tenant } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TenantsMap } from '@/components/admin/tenants-map';
 import { getPlatformStats, type PlatformStats } from './actions';
@@ -47,6 +48,7 @@ export default function PlatformStatsPage() {
   const [stats, setStats] = React.useState<PlatformStats | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [clientN, setClientN] = React.useState('5');
+  const [wideCharts, setWideCharts] = React.useState(false);
 
   React.useEffect(() => {
     (async () => {
@@ -113,6 +115,14 @@ export default function PlatformStatsPage() {
         ))}
       </div>
 
+      <div className="flex items-center justify-end">
+        <Button variant="outline" size="sm" onClick={() => setWideCharts((w) => !w)}>
+          {wideCharts ? <Columns2 className="mr-2 h-4 w-4" /> : <Maximize2 className="mr-2 h-4 w-4" />}
+          {wideCharts ? 'Lado a lado' : 'Ancho total'}
+        </Button>
+      </div>
+
+      <div className={wideCharts ? 'space-y-4' : 'grid gap-4 xl:grid-cols-2'}>
       <ChartCard title="Ingresos por mes" description="Pagos registrados en los últimos 12 meses.">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={stats.revenueByMonth} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
@@ -166,6 +176,7 @@ export default function PlatformStatsPage() {
           </CardContent>
         </Card>
       )}
+      </div>
 
       <Card>
         <CardHeader className="pb-2">

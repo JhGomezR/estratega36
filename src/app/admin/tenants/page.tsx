@@ -204,6 +204,7 @@ export default function TenantsPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Nombre</TableHead>
+                  <TableHead>Ciudad</TableHead>
                   <TableHead>Plan</TableHead>
                   <TableHead>Base de datos</TableHead>
                   <TableHead>Estado</TableHead>
@@ -214,6 +215,7 @@ export default function TenantsPage() {
                 {(tenants || []).map((t) => (
                   <TableRow key={t.id}>
                     <TableCell className="font-medium">{t.displayName || t.companyName || t.id}</TableCell>
+                    <TableCell className="text-sm">{t.city || <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell className="capitalize">{t.plan}</TableCell>
                     <TableCell className="font-mono text-xs">{t.databaseId}</TableCell>
                     <TableCell>
@@ -248,7 +250,7 @@ export default function TenantsPage() {
                   </TableRow>
                 ))}
                 {(!tenants || tenants.length === 0) && (
-                  <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">Aún no hay tenants.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">Aún no hay tenants.</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>
