@@ -147,6 +147,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             );
           })}
         </nav>
+
+        {/* Cerrar sesión (en el sidebar, como antes) */}
+        <div className="shrink-0 pb-6 pt-2">
+          <Button
+            variant="outline"
+            className={cn('w-full', collapsed && 'px-0')}
+            onClick={logout}
+            title={collapsed ? 'Cerrar sesión' : undefined}
+          >
+            <LogOut className={cn('h-4 w-4', !collapsed && 'mr-2')} />
+            {!collapsed && 'Cerrar sesión'}
+          </Button>
+        </div>
       </aside>
 
       {/* Columna derecha: navbar superior + contenido */}
@@ -163,10 +176,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            <div className="mx-1 hidden h-6 w-px bg-border sm:block" />
-            <Button variant="outline" size="sm" onClick={logout}>
-              <LogOut className="mr-2 h-4 w-4" /> Cerrar sesión
-            </Button>
           </div>
         </header>
 
