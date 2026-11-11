@@ -26,6 +26,8 @@ const PlanInput = z.object({
   maxUsers: z.number().int().min(0).optional(),
   maxRoles: z.number().int().min(0).optional(),
   maxCampaigns: z.number().int().min(0).optional(),
+  /** Cupo de SMS por mes. 0 = ilimitado. */
+  maxSmsPerMonth: z.number().int().min(0).optional(),
   /** Precios por ciclo (0/ausente = sin precio definido). */
   prices: z
     .object({
@@ -49,6 +51,7 @@ export async function upsertPlan(
     const maxUsers = data.maxUsers ?? 0;
     const maxRoles = data.maxRoles ?? 0;
     const maxCampaigns = data.maxCampaigns ?? 0;
+    const maxSmsPerMonth = data.maxSmsPerMonth ?? 0;
     const id = data.planId || slugify(data.name);
     if (!id) return { success: false, error: 'Nombre de plan inválido.' };
 
@@ -67,6 +70,7 @@ export async function upsertPlan(
         maxUsers,
         maxRoles,
         maxCampaigns,
+        maxSmsPerMonth,
         prices,
         currency,
         status: data.status,
@@ -82,7 +86,7 @@ export async function upsertPlan(
     if (!affected.empty) {
       const batch = adminDb.batch();
       affected.docs.forEach((d) => {
-        const upd: Record<string, unknown> = { planModules: modules, maxUsers, maxRoles, maxCampaigns };
+        const upd: Record<string, unknown> = { planModules: modules, maxUsers, maxRoles, maxCampaigns, maxSmsPerMonth };
         // Propagar el precio al monto de facturación del tenant según SU ciclo.
         const cycle = (d.data() as { billing?: { cycle?: BillingCycle } })?.billing?.cycle;
         if (cycle) {
@@ -125,7 +129,7 @@ export async function seedDefaultPlans(input: {
   try {
     await requirePlatformAdmin(input.idToken);
     const ADMIN_BASE = ['admin_roles', 'admin_users', 'admin_settings'];
-    type Seed = { name: string; modules: string[]; maxUsers: number; maxRoles: number; maxCampaigns: number; prices: { monthly: number; semiannual: number; annual: number } };
+    type Seed = { name: string; modules: string[]; maxUsers: number; maxRoles: number; maxCampaigns: number; maxSmsPerMonth: number; prices: { monthly: number; semiannual: number; annual: number } };
     const defaults: Record<string, Seed> = {
       basico: {
         name: 'Básico',
@@ -133,28 +137,30 @@ export async function seedDefaultPlans(input: {
         maxUsers: 5,
         maxRoles: 3,
         maxCampaigns: 1,
+        maxSmsPerMonth: 0,
         prices: { monthly: 50000, semiannual: 270000, annual: 480000 },
       },
       estratega: {
         name: 'Estratega',
         modules: [
-          'campaigns', 'voters', 'voters_map', 'network',
+          'campaigns', 'voters', 'voters_map', 'network', 'messaging_sms',
           'activities_calendar', 'activities_calls', 'activities_tasks',
           'admin_cities', 'admin_forms', ...ADMIN_BASE,
         ],
         maxUsers: 20,
         maxRoles: 8,
         maxCampaigns: 5,
+        maxSmsPerMonth: 5000,
         prices: { monthly: 120000, semiannual: 650000, annual: 1200000 },
       },
       // El plan tope habilita TODO y sin límites (0 = ilimitado).
-      '360': { name: '360', modules: [...VALID_MODULES], maxUsers: 0, maxRoles: 0, maxCampaigns: 0, prices: { monthly: 250000, semiannual: 1400000, annual: 2600000 } },
+      '360': { name: '360', modules: [...VALID_MODULES], maxUsers: 0, maxRoles: 0, maxCampaigns: 0, maxSmsPerMonth: 0, prices: { monthly: 250000, semiannual: 1400000, annual: 2600000 } },
     };
     const batch = adminDb.batch();
     for (const [id, p] of Object.entries(defaults)) {
       batch.set(
         adminDb.collection('plans').doc(id),
-        { name: p.name, description: '', modules: p.modules, maxUsers: p.maxUsers, maxRoles: p.maxRoles, maxCampaigns: p.maxCampaigns, prices: p.prices, currency: 'COP', status: 'activo' },
+        { name: p.name, description: '', modules: p.modules, maxUsers: p.maxUsers, maxRoles: p.maxRoles, maxCampaigns: p.maxCampaigns, maxSmsPerMonth: p.maxSmsPerMonth, prices: p.prices, currency: 'COP', status: 'activo' },
         { merge: true }
       );
     }

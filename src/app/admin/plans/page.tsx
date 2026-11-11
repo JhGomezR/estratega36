@@ -44,6 +44,7 @@ export default function PlansPage() {
   const [maxUsers, setMaxUsers] = React.useState('');
   const [maxRoles, setMaxRoles] = React.useState('');
   const [maxCampaigns, setMaxCampaigns] = React.useState('');
+  const [maxSms, setMaxSms] = React.useState('');
   const [currency, setCurrency] = React.useState('COP');
   const [priceMonthly, setPriceMonthly] = React.useState('');
   const [priceSemiannual, setPriceSemiannual] = React.useState('');
@@ -59,7 +60,7 @@ export default function PlansPage() {
 
   const openNew = () => {
     setEditing(null); setName(''); setModules([]);
-    setMaxUsers(''); setMaxRoles(''); setMaxCampaigns('');
+    setMaxUsers(''); setMaxRoles(''); setMaxCampaigns(''); setMaxSms('');
     setCurrency('COP'); setPriceMonthly(''); setPriceSemiannual(''); setPriceAnnual('');
     setOpen(true);
   };
@@ -68,6 +69,7 @@ export default function PlansPage() {
     setMaxUsers(p.maxUsers ? String(p.maxUsers) : '');
     setMaxRoles(p.maxRoles ? String(p.maxRoles) : '');
     setMaxCampaigns(p.maxCampaigns ? String(p.maxCampaigns) : '');
+    setMaxSms(p.maxSmsPerMonth ? String(p.maxSmsPerMonth) : '');
     setCurrency(p.currency || 'COP');
     setPriceMonthly(p.prices?.monthly ? String(p.prices.monthly) : '');
     setPriceSemiannual(p.prices?.semiannual ? String(p.prices.semiannual) : '');
@@ -92,6 +94,7 @@ export default function PlansPage() {
         maxUsers: toLimit(maxUsers),
         maxRoles: toLimit(maxRoles),
         maxCampaigns: toLimit(maxCampaigns),
+        maxSmsPerMonth: toLimit(maxSms),
         currency: currency.trim() || 'COP',
         prices: {
           monthly: toLimit(priceMonthly),
@@ -157,7 +160,7 @@ export default function PlansPage() {
                       </div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                      {p.maxUsers ? p.maxUsers : '∞'} usuarios · {p.maxRoles ? p.maxRoles : '∞'} roles · {p.maxCampaigns ? p.maxCampaigns : '∞'} campañas
+                      {p.maxUsers ? p.maxUsers : '∞'} usuarios · {p.maxRoles ? p.maxRoles : '∞'} roles · {p.maxCampaigns ? p.maxCampaigns : '∞'} campañas · {p.maxSmsPerMonth ? p.maxSmsPerMonth : '∞'} SMS/mes
                     </TableCell>
                     <TableCell className="text-right space-x-1">
                       <Button variant="ghost" size="icon" onClick={() => openEdit(p)}><Pencil className="h-4 w-4" /></Button>
@@ -191,6 +194,10 @@ export default function PlansPage() {
               <div className="space-y-1">
                 <Label>Máx. campañas</Label>
                 <Input type="number" min={0} value={maxCampaigns} onChange={(e) => setMaxCampaigns(e.target.value)} placeholder="∞" />
+              </div>
+              <div className="space-y-1">
+                <Label>SMS por mes</Label>
+                <Input type="number" min={0} value={maxSms} onChange={(e) => setMaxSms(e.target.value)} placeholder="∞" />
               </div>
               <p className="col-span-3 -mt-1 text-xs text-muted-foreground">Vacío o 0 = ilimitado.</p>
             </div>

@@ -111,6 +111,7 @@ export async function provisionTenant(
         maxUsers?: number;
         maxRoles?: number;
         maxCampaigns?: number;
+        maxSmsPerMonth?: number;
         prices?: { monthly?: number; semiannual?: number; annual?: number };
         currency?: string;
       } | undefined)
@@ -119,6 +120,7 @@ export async function provisionTenant(
   const maxUsers = planData?.maxUsers;
   const maxRoles = planData?.maxRoles;
   const maxCampaigns = planData?.maxCampaigns;
+  const maxSmsPerMonth = planData?.maxSmsPerMonth;
 
   // Facturación: monto heredado del plan según el ciclo; el primer ciclo va
   // incluido desde createdAt (paidThrough = createdAt + ciclo → nace "al día").
@@ -142,6 +144,7 @@ export async function provisionTenant(
     ...(typeof maxUsers === 'number' ? { maxUsers } : {}),
     ...(typeof maxRoles === 'number' ? { maxRoles } : {}),
     ...(typeof maxCampaigns === 'number' ? { maxCampaigns } : {}),
+    ...(typeof maxSmsPerMonth === 'number' ? { maxSmsPerMonth } : {}),
     billing,
     databaseId,
     ownerUid: '',
@@ -257,6 +260,7 @@ export async function changeTenantPlan(input: {
       maxUsers?: number;
       maxRoles?: number;
       maxCampaigns?: number;
+      maxSmsPerMonth?: number;
       prices?: { monthly?: number; semiannual?: number; annual?: number };
       currency?: string;
     } | undefined;
@@ -264,6 +268,7 @@ export async function changeTenantPlan(input: {
     const maxUsers = planData?.maxUsers ?? 0;
     const maxRoles = planData?.maxRoles ?? 0;
     const maxCampaigns = planData?.maxCampaigns ?? 0;
+    const maxSmsPerMonth = planData?.maxSmsPerMonth ?? 0;
 
     // Recalcular el monto de facturación con el precio del nuevo plan para el
     // ciclo ACTUAL del tenant (sin tocar paidThrough ni el estado).
@@ -273,7 +278,7 @@ export async function changeTenantPlan(input: {
       ? { 'billing.amount': planPriceFor(planData?.prices, currentCycle), 'billing.currency': (planData?.currency || 'COP').toUpperCase() }
       : {};
 
-    await tenantRef.update({ plan: input.plan, planModules: modules, maxUsers, maxRoles, maxCampaigns, ...billingUpdate });
+    await tenantRef.update({ plan: input.plan, planModules: modules, maxUsers, maxRoles, maxCampaigns, maxSmsPerMonth, ...billingUpdate });
     await logPlatformAudit(caller, 'tenant:change_plan', { tenantId: input.tenantId, plan: input.plan });
     return { success: true };
   } catch (e: any) {
