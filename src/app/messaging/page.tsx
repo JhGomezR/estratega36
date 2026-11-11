@@ -12,6 +12,7 @@ import type { Campaign, SmsMessage } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -43,6 +44,9 @@ export default function MessagingPage() {
   const [campaignId, setCampaignId] = React.useState<string>('');
   const [content, setContent] = React.useState('');
   const [flashSms, setFlashSms] = React.useState(false);
+  const [personalized, setPersonalized] = React.useState(false);
+  const [scheduleEnabled, setScheduleEnabled] = React.useState(false);
+  const [scheduledAt, setScheduledAt] = React.useState('');
   const [estimate, setEstimate] = React.useState<SmsEstimate | null>(null);
   const [estimating, setEstimating] = React.useState(false);
   const [sending, setSending] = React.useState(false);
@@ -93,7 +97,8 @@ export default function MessagingPage() {
     if (!content.trim()) { toast({ variant: 'destructive', title: 'Mensaje vacío' }); return; }
     setSending(true);
     try {
-      const res = await sendSmsAction({ idToken: await idToken(), impersonatedTenantId: getImpersonatedTenantId(), audience: audience(), content: content.trim(), flashSms });
+      const scheduledIso = scheduleEnabled && scheduledAt ? new Date(scheduledAt).toISOString() : undefined;
+      const res = await sendSmsAction({ idToken: await idToken(), impersonatedTenantId: getImpersonatedTenantId(), audience: audience(), content: content.trim(), flashSms, personalized, scheduledAt: scheduledIso });
       if (res.success) {
         toast({ variant: 'success', title: 'Envío registrado', description: res.jobId ? `En cola (job ${res.jobId.slice(0, 8)}…)` : 'Enviado.' });
         setContent('');
@@ -161,17 +166,35 @@ export default function MessagingPage() {
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={flashSms} onCheckedChange={(v) => setFlashSms(!!v)} />
-              <span>Flash SMS (aparece directo en pantalla)</span>
-            </label>
+            <div className="space-y-3">
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={personalized} onCheckedChange={(v) => setPersonalized(!!v)} />
+                <span>Personalizar con variables</span>
+              </label>
+              {personalized && (
+                <p className="rounded-md bg-muted p-2 text-xs text-muted-foreground">
+                  Usa <code>{'{{nombre}}'}</code> y <code>{'{{apellido}}'}</code> en el texto; se reemplazan con los datos de cada votante.
+                </p>
+              )}
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={flashSms} onCheckedChange={(v) => setFlashSms(!!v)} />
+                <span>Flash SMS (aparece directo en pantalla)</span>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={scheduleEnabled} onCheckedChange={(v) => setScheduleEnabled(!!v)} />
+                <span>Programar envío</span>
+              </label>
+              {scheduleEnabled && (
+                <Input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} className="w-full sm:w-64" />
+              )}
+            </div>
 
             <div className="flex gap-2">
               <Button variant="outline" onClick={refreshEstimate} disabled={estimating}>
                 {estimating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />} Estimar
               </Button>
-              <Button onClick={send} disabled={sending || !canSend || !content.trim() || (audienceType === 'campaign' && !campaignId)}>
-                {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />} Enviar
+              <Button onClick={send} disabled={sending || !canSend || !content.trim() || (audienceType === 'campaign' && !campaignId) || (scheduleEnabled && !scheduledAt)}>
+                {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />} {scheduleEnabled ? 'Programar' : 'Enviar'}
               </Button>
             </div>
             {!canSend && <p className="text-xs text-muted-foreground">Tu rol permite ver pero no enviar (<code>message:create</code>).</p>}

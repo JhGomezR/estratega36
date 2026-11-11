@@ -15,6 +15,7 @@ import {
   getInalambriaApiKey,
   getInalambriaConfig,
   sendSms as inalambriaSend,
+  sendSmsTemplate,
   InalambriaError,
 } from '@/lib/inalambria';
 import { countSms } from '@/lib/sms-segments';
@@ -64,6 +65,29 @@ async function buildRecipients(ctx: Ctx, audience: Audience): Promise<string[]> 
     if (p) phones.add(p);
   });
   return [...phones];
+}
+
+/** Destinatarios con variables para plantilla `{{nombre}}` / `{{apellido}}`. */
+async function buildRecipientsWithVars(
+  ctx: Ctx,
+  audience: Audience
+): Promise<{ phone: string; variables: Record<string, string> }[]> {
+  let q: Query = ctx.db.collection('voters');
+  if (audience.type === 'campaign' && audience.campaignId) {
+    q = q.where('campaignId', '==', audience.campaignId);
+  }
+  const snap = await q.get();
+  const out: { phone: string; variables: Record<string, string> }[] = [];
+  const seen = new Set<string>();
+  snap.docs.forEach((d) => {
+    const v = d.data() as { phone?: string; status?: string; firstName?: string; lastName?: string };
+    if (v.status === 'inactivo') return;
+    const p = normalizePhone(v.phone);
+    if (!p || seen.has(p)) return;
+    seen.add(p);
+    out.push({ phone: p, variables: { nombre: v.firstName || '', apellido: v.lastName || '' } });
+  });
+  return out;
 }
 
 async function tenantSmsLimit(tenantId: string): Promise<number> {
@@ -155,6 +179,9 @@ export async function sendSmsAction(input: {
   audience: Audience;
   content: string;
   flashSms?: boolean;
+  personalized?: boolean;
+  /** ISO 8601; si viene, el envío se programa en Inalambria. */
+  scheduledAt?: string;
 }): Promise<{ success?: boolean; id?: string; jobId?: string; error?: string }> {
   let ctx: Ctx;
   try {
@@ -169,18 +196,33 @@ export async function sendSmsAction(input: {
   const content = (input.content || '').trim();
   if (content.length < 1) return { error: 'El mensaje no puede estar vacío.' };
 
-  let recipients: string[];
+  const personalized = !!input.personalized;
+  const scheduledAt = input.scheduledAt && input.scheduledAt.trim() ? input.scheduledAt : undefined;
+  if (scheduledAt && new Date(scheduledAt).getTime() <= Date.now()) {
+    return { error: 'La fecha de programación debe ser futura.' };
+  }
+
+  // Destinatarios (con variables si es personalizado).
+  let recipientsCount: number;
+  let plainRecipients: string[] = [];
+  let varRecipients: { phone: string; variables: Record<string, string> }[] = [];
   try {
-    recipients = await buildRecipients(ctx, input.audience);
+    if (personalized) {
+      varRecipients = await buildRecipientsWithVars(ctx, input.audience);
+      recipientsCount = varRecipients.length;
+    } else {
+      plainRecipients = await buildRecipients(ctx, input.audience);
+      recipientsCount = plainRecipients.length;
+    }
   } catch (e: any) {
     return { error: e?.message || 'No se pudieron resolver los destinatarios.' };
   }
-  if (recipients.length === 0) {
+  if (recipientsCount === 0) {
     return { error: 'No hay destinatarios con teléfono válido para esa audiencia.' };
   }
 
   const segments = countSms(content).segments || 1;
-  const estimated = recipients.length * segments;
+  const estimated = recipientsCount * segments;
 
   try {
     await reserveSmsQuota(ctx, estimated);
@@ -191,7 +233,9 @@ export async function sendSmsAction(input: {
   let result;
   try {
     const apiKey = await getInalambriaApiKey();
-    result = await inalambriaSend(apiKey, { content, recipients, flashSms: input.flashSms });
+    result = personalized
+      ? await sendSmsTemplate(apiKey, { pattern: content, recipients: varRecipients, scheduledAt, flashSms: input.flashSms })
+      : await inalambriaSend(apiKey, { content, recipients: plainRecipients, scheduledAt, flashSms: input.flashSms });
   } catch (e: any) {
     await releaseSmsQuota(ctx, estimated).catch(() => {});
     const msg = e instanceof InalambriaError ? `Inalambria (${e.code}): ${e.message}` : e?.message || 'No se pudo enviar.';
@@ -201,11 +245,12 @@ export async function sendSmsAction(input: {
   const now = new Date().toISOString();
   const record: Omit<SmsMessage, 'id'> = {
     content,
-    personalized: false,
-    type: 'immediate',
+    personalized,
+    type: scheduledAt ? 'scheduled' : 'immediate',
+    ...(scheduledAt ? { scheduledAt } : {}),
     flashSms: !!input.flashSms,
     audience: audienceLabel(input.audience),
-    recipientsCount: recipients.length,
+    recipientsCount,
     estimatedMessages: estimated,
     status: result.mode === 'async' ? 'queued' : 'sent',
     ...(result.mode === 'async'
@@ -219,7 +264,7 @@ export async function sendSmsAction(input: {
   await logAudit(
     input.idToken,
     'sms:sent',
-    { count: recipients.length, estimated, audience: record.audience },
+    { count: recipientsCount, estimated, audience: record.audience, personalized, scheduled: !!scheduledAt },
     input.impersonatedTenantId
   );
 
