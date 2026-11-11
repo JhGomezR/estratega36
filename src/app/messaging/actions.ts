@@ -23,7 +23,13 @@ import { monthKeyTZ } from '@/lib/tz';
 import { logAudit } from '@/lib/audit-log';
 import type { SmsMessage } from '@/lib/types';
 
-export type Audience = { type: 'all' | 'campaign'; campaignId?: string; label?: string };
+export type Audience = {
+  type: 'all' | 'campaign' | 'geo';
+  campaignId?: string;
+  /** Centro de la geocerca (solo type === 'geo'). El radio lo fija administración. */
+  center?: { lat: number; lng: number };
+  label?: string;
+};
 
 type Ctx = CallerContext & { tenantId: string };
 
@@ -50,17 +56,49 @@ function audienceLabel(a: Audience): string {
   return a.type === 'campaign' ? `Campaña ${a.campaignId ?? ''}`.trim() : 'Todos los votantes';
 }
 
+/** Distancia en km entre dos coordenadas (haversine). */
+function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+type GeoFilter = { lat: number; lng: number; radiusKm: number } | null;
+function geoFilterFor(audience: Audience, radiusKm?: number): GeoFilter {
+  return audience.type === 'geo' && audience.center && radiusKm
+    ? { lat: audience.center.lat, lng: audience.center.lng, radiusKm }
+    : null;
+}
+function withinGeo(geo: GeoFilter, lat?: number, lng?: number): boolean {
+  if (!geo) return true;
+  if (typeof lat !== 'number' || typeof lng !== 'number') return false;
+  return haversineKm(geo.lat, geo.lng, lat, lng) <= geo.radiusKm;
+}
+
+/** Radio de geocerca (km) definido por administración; 5 km por defecto. */
+async function geoRadiusKm(audience: Audience): Promise<number | undefined> {
+  if (audience.type !== 'geo') return undefined;
+  const cfg = await getInalambriaConfig();
+  return cfg?.geofenceRadiusKm && cfg.geofenceRadiusKm > 0 ? cfg.geofenceRadiusKm : 5;
+}
+
 /** Construye la lista de destinatarios (E.164, sin duplicados) según la audiencia. */
-async function buildRecipients(ctx: Ctx, audience: Audience): Promise<string[]> {
+async function buildRecipients(ctx: Ctx, audience: Audience, radiusKm?: number): Promise<string[]> {
   let q: Query = ctx.db.collection('voters');
   if (audience.type === 'campaign' && audience.campaignId) {
     q = q.where('campaignId', '==', audience.campaignId);
   }
   const snap = await q.get();
+  const geo = geoFilterFor(audience, radiusKm);
   const phones = new Set<string>();
   snap.docs.forEach((d) => {
-    const v = d.data() as { phone?: string; status?: string };
+    const v = d.data() as { phone?: string; status?: string; latitude?: number; longitude?: number };
     if (v.status === 'inactivo') return;
+    if (!withinGeo(geo, v.latitude, v.longitude)) return;
     const p = normalizePhone(v.phone);
     if (p) phones.add(p);
   });
@@ -70,18 +108,23 @@ async function buildRecipients(ctx: Ctx, audience: Audience): Promise<string[]> 
 /** Destinatarios con variables para plantilla `{{nombre}}` / `{{apellido}}`. */
 async function buildRecipientsWithVars(
   ctx: Ctx,
-  audience: Audience
+  audience: Audience,
+  radiusKm?: number
 ): Promise<{ phone: string; variables: Record<string, string> }[]> {
   let q: Query = ctx.db.collection('voters');
   if (audience.type === 'campaign' && audience.campaignId) {
     q = q.where('campaignId', '==', audience.campaignId);
   }
   const snap = await q.get();
+  const geo = geoFilterFor(audience, radiusKm);
   const out: { phone: string; variables: Record<string, string> }[] = [];
   const seen = new Set<string>();
   snap.docs.forEach((d) => {
-    const v = d.data() as { phone?: string; status?: string; firstName?: string; lastName?: string };
+    const v = d.data() as {
+      phone?: string; status?: string; firstName?: string; lastName?: string; latitude?: number; longitude?: number;
+    };
     if (v.status === 'inactivo') return;
+    if (!withinGeo(geo, v.latitude, v.longitude)) return;
     const p = normalizePhone(v.phone);
     if (!p || seen.has(p)) return;
     seen.add(p);
@@ -132,6 +175,8 @@ export interface SmsEstimate {
   used: number;
   remaining: number | null; // null = ilimitado
   configured: boolean;
+  /** Radio aplicado cuando la audiencia es geocerca (km). */
+  geofenceRadiusKm?: number;
 }
 
 /** Previsualiza destinatarios, segmentos y cupo restante (sin enviar). */
@@ -146,7 +191,11 @@ export async function estimateSms(input: {
     assertCan(ctx, 'message:read');
     requireTenant(ctx);
 
-    const recipients = await buildRecipients(ctx, input.audience);
+    if (input.audience.type === 'geo' && !input.audience.center) {
+      return { error: 'Marca un punto en el mapa para la geocerca.' };
+    }
+    const radiusKm = await geoRadiusKm(input.audience);
+    const recipients = await buildRecipients(ctx, input.audience, radiusKm);
     const segments = input.content.trim() ? countSms(input.content).segments : 0;
     const estimatedMessages = recipients.length * segments;
 
@@ -165,6 +214,7 @@ export async function estimateSms(input: {
         used,
         remaining: limit > 0 ? Math.max(limit - used, 0) : null,
         configured: !!cfg?.configured,
+        geofenceRadiusKm: radiusKm,
       },
     };
   } catch (e: any) {
@@ -202,16 +252,21 @@ export async function sendSmsAction(input: {
     return { error: 'La fecha de programación debe ser futura.' };
   }
 
+  if (input.audience.type === 'geo' && !input.audience.center) {
+    return { error: 'Marca un punto en el mapa para la geocerca.' };
+  }
+  const radiusKm = await geoRadiusKm(input.audience);
+
   // Destinatarios (con variables si es personalizado).
   let recipientsCount: number;
   let plainRecipients: string[] = [];
   let varRecipients: { phone: string; variables: Record<string, string> }[] = [];
   try {
     if (personalized) {
-      varRecipients = await buildRecipientsWithVars(ctx, input.audience);
+      varRecipients = await buildRecipientsWithVars(ctx, input.audience, radiusKm);
       recipientsCount = varRecipients.length;
     } else {
-      plainRecipients = await buildRecipients(ctx, input.audience);
+      plainRecipients = await buildRecipients(ctx, input.audience, radiusKm);
       recipientsCount = plainRecipients.length;
     }
   } catch (e: any) {
@@ -249,7 +304,7 @@ export async function sendSmsAction(input: {
     type: scheduledAt ? 'scheduled' : 'immediate',
     ...(scheduledAt ? { scheduledAt } : {}),
     flashSms: !!input.flashSms,
-    audience: audienceLabel(input.audience),
+    audience: input.audience.type === 'geo' ? `Geocerca (~${radiusKm} km)` : audienceLabel(input.audience),
     recipientsCount,
     estimatedMessages: estimated,
     status: result.mode === 'async' ? 'queued' : 'sent',

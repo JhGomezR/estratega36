@@ -19,6 +19,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
+import { GeoPicker, type LatLng } from '@/components/messaging/geo-picker';
 import { estimateSms, sendSmsAction, listMyMessages, type Audience, type SmsEstimate } from './actions';
 
 const STATUS_BADGE: Record<string, { label: string; className?: string; variant?: 'secondary' | 'outline' | 'destructive' }> = {
@@ -40,8 +41,10 @@ export default function MessagingPage() {
   const campaignsRef = useMemoFirebase(() => collection(db, 'campaigns'), [db]);
   const { data: campaigns } = useCollection<Campaign>(campaignsRef);
 
-  const [audienceType, setAudienceType] = React.useState<'all' | 'campaign'>('all');
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+  const [audienceType, setAudienceType] = React.useState<'all' | 'campaign' | 'geo'>('all');
   const [campaignId, setCampaignId] = React.useState<string>('');
+  const [geoCenter, setGeoCenter] = React.useState<LatLng | null>(null);
   const [content, setContent] = React.useState('');
   const [flashSms, setFlashSms] = React.useState(false);
   const [personalized, setPersonalized] = React.useState(false);
@@ -66,8 +69,11 @@ export default function MessagingPage() {
       const name = (campaigns || []).find((c) => c.id === campaignId)?.name;
       return { type: 'campaign', campaignId, label: name ? `Campaña: ${name}` : undefined };
     }
+    if (audienceType === 'geo') {
+      return { type: 'geo', center: geoCenter ?? undefined, label: 'Geocerca' };
+    }
     return { type: 'all', label: 'Todos los votantes' };
-  }, [audienceType, campaignId, campaigns]);
+  }, [audienceType, campaignId, campaigns, geoCenter]);
 
   const refreshEstimate = React.useCallback(async () => {
     setEstimating(true);
@@ -136,11 +142,12 @@ export default function MessagingPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label>Audiencia</Label>
-                <Select value={audienceType} onValueChange={(v) => setAudienceType(v as 'all' | 'campaign')}>
+                <Select value={audienceType} onValueChange={(v) => setAudienceType(v as 'all' | 'campaign' | 'geo')}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Todos los votantes</SelectItem>
                     <SelectItem value="campaign">Por campaña</SelectItem>
+                    <SelectItem value="geo">Geocerca (radio desde admin)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -156,6 +163,26 @@ export default function MessagingPage() {
                 </div>
               )}
             </div>
+
+            {audienceType === 'geo' && (
+              <div className="space-y-2">
+                <Label>Punto de la geocerca</Label>
+                {apiKey && apiKey !== 'YOUR_GOOGLE_MAPS_API_KEY_HERE' ? (
+                  <>
+                    <GeoPicker apiKey={apiKey} value={geoCenter} onChange={setGeoCenter} />
+                    <p className="text-xs text-muted-foreground">
+                      {geoCenter
+                        ? `Centro: ${geoCenter.lat.toFixed(5)}, ${geoCenter.lng.toFixed(5)}. El radio lo define administración.`
+                        : 'Haz clic en el mapa para marcar el centro. El radio lo define administración.'}
+                    </p>
+                  </>
+                ) : (
+                  <p className="rounded-md border border-orange-500/40 bg-orange-500/10 p-2 text-xs text-orange-600 dark:text-orange-400">
+                    Falta configurar <code>NEXT_PUBLIC_GOOGLE_MAPS_API_KEY</code> para usar el mapa.
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="space-y-1">
               <Label>Mensaje</Label>
@@ -193,7 +220,7 @@ export default function MessagingPage() {
               <Button variant="outline" onClick={refreshEstimate} disabled={estimating}>
                 {estimating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />} Estimar
               </Button>
-              <Button onClick={send} disabled={sending || !canSend || !content.trim() || (audienceType === 'campaign' && !campaignId) || (scheduleEnabled && !scheduledAt)}>
+              <Button onClick={send} disabled={sending || !canSend || !content.trim() || (audienceType === 'campaign' && !campaignId) || (audienceType === 'geo' && !geoCenter) || (scheduleEnabled && !scheduledAt)}>
                 {sending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />} {scheduleEnabled ? 'Programar' : 'Enviar'}
               </Button>
             </div>
@@ -215,6 +242,7 @@ export default function MessagingPage() {
                   </div>
                 )}
                 <Row label="Destinatarios" value={estimate.recipients.toLocaleString('es-CO')} />
+                {estimate.geofenceRadiusKm != null && <Row label="Radio geocerca" value={`${estimate.geofenceRadiusKm} km`} />}
                 <Row label="SMS por destinatario" value={String(estimate.segments)} />
                 <Row label="Mensajes estimados" value={estimate.estimatedMessages.toLocaleString('es-CO')} strong />
                 <div className="my-2 border-t" />
