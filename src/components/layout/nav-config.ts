@@ -11,6 +11,7 @@ import {
   Lightbulb,
   ListChecks,
   Map,
+  MessageSquare,
   Palette,
   Phone,
   Radio,
@@ -126,6 +127,18 @@ export const NAV_SECTIONS: NavSection[] = [
             module: "activities_tasks",
           },
         ],
+      },
+    ],
+  },
+  {
+    title: "Comunicación",
+    items: [
+      {
+        href: "/messaging",
+        label: "Mensajería SMS",
+        icon: MessageSquare,
+        permission: "message:read",
+        module: "messaging_sms",
       },
     ],
   },
