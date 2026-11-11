@@ -10,8 +10,12 @@
 
 import { adminDb } from '@/firebase/admin';
 import type { CallerContext } from '@/firebase/authz';
+import { monthKeyTZ } from '@/lib/tz';
 
-async function tenantLimit(tenantId: string, field: 'maxUsers' | 'maxRoles' | 'maxCampaigns'): Promise<number> {
+async function tenantLimit(
+  tenantId: string,
+  field: 'maxUsers' | 'maxRoles' | 'maxCampaigns' | 'maxSmsPerMonth'
+): Promise<number> {
   const snap = await adminDb.collection('tenants').doc(tenantId).get();
   const value = (snap.data() as Record<string, unknown> | undefined)?.[field];
   return typeof value === 'number' && value > 0 ? value : 0; // 0 = ilimitado
@@ -58,6 +62,28 @@ export async function assertWithinCampaignLimit(ctx: CallerContext): Promise<voi
   if (count >= limit) {
     throw new Error(
       `Has alcanzado el límite de campañas de tu plan (${limit}). Contacta al administrador de la plataforma para ampliarlo.`
+    );
+  }
+}
+
+/**
+ * Lanza si enviar `estimated` SMS superaría el cupo mensual del plan. El cupo por
+ * tenant lo contamos nosotros (la cuenta de Inalambria es única de plataforma),
+ * usando el contador reservado del mes en `tenant-{id}/messaging/usage-YYYY-MM`.
+ * 0/ausente = ilimitado.
+ */
+export async function assertWithinSmsQuota(ctx: CallerContext, estimated: number): Promise<void> {
+  if (!ctx.tenantId) return; // plataforma / legacy: sin cupo
+  const limit = await tenantLimit(ctx.tenantId, 'maxSmsPerMonth');
+  if (!limit) return;
+  const month = monthKeyTZ(new Date().toISOString());
+  const snap = await ctx.db.collection('messaging').doc(`usage-${month}`).get();
+  const used = (snap.data() as { smsReserved?: number } | undefined)?.smsReserved ?? 0;
+  if (used + estimated > limit) {
+    const remaining = Math.max(limit - used, 0);
+    throw new Error(
+      `Cupo de SMS del plan alcanzado para este mes (límite ${limit}, disponibles ${remaining}). ` +
+        `Contacta al administrador de la plataforma para ampliarlo.`
     );
   }
 }

@@ -119,6 +119,7 @@ export const permissionGroups: Record<string, readonly string[]> = {
   task: ["read", "create", "update", "delete"],
   call: ["read", "create", "update", "delete"],
   form: ["read", "create", "update", "delete"],
+  message: ["read", "create"],
   report: ["read"],
   setting: ["update"],
   log: ["read"],
@@ -202,6 +203,67 @@ export type SocialApiSettings = {
   facebookAppId?: string;
 };
 
+/* ───────────────────────── Mensajería (SMS) ───────────────────────── */
+
+/**
+ * Config de la integración Inalambria Express. Vive en el Control Plane
+ * (`(default)/integrations/inalambria`). La cuenta es ÚNICA de plataforma; el
+ * cupo por tenant lo contamos nosotros (ver `MessagingUsage`).
+ */
+export type InalambriaConfig = {
+  /** API key CIFRADA en reposo (AES-256-GCM). Nunca en claro, nunca al cliente. */
+  apiKeyCipher?: string;
+  /** Últimos 4 caracteres, solo para mostrar enmascarada en la UI. */
+  apiKeyLast4?: string;
+  configured?: boolean;
+  /** Remitente / sender por defecto (si aplica). */
+  sender?: string;
+  /** País por defecto en ISO (ej. 'CO'). */
+  defaultCountry?: string;
+  /** Radio de geocerca en km. Lo fija ADMINISTRACIÓN, no el cliente. */
+  geofenceRadiusKm?: number;
+  /** Última verificación de conexión (ISO). */
+  verifiedAt?: string;
+};
+
+export type SmsMessageType = 'immediate' | 'scheduled';
+export type SmsMessageStatus = 'queued' | 'processing' | 'sent' | 'failed' | 'cancelled';
+
+/** Un envío de SMS (historial por tenant: `tenant-{id}/smsMessages`). */
+export type SmsMessage = WithId<{
+  /** Texto, o patrón con {{var}} si `personalized`. */
+  content: string;
+  personalized: boolean;
+  type: SmsMessageType;
+  scheduledAt?: string;
+  flashSms?: boolean;
+  /** Descripción legible de la audiencia (trazabilidad). */
+  audience: string;
+  recipientsCount: number;
+  /** Mensajes estimados al enviar (reservados contra el cupo). */
+  estimatedMessages: number;
+  /** Mensajes reales, conciliados desde Inalambria. */
+  actualMessages?: number;
+  jobId?: string;
+  consumptionId?: string;
+  status: SmsMessageStatus;
+  errorCode?: string;
+  createdByUid: string;
+  createdAt: string;
+  updatedAt?: string;
+}>;
+
+/**
+ * Contador de cupo por mes (tenant: `tenant-{id}/messaging/usage-YYYY-MM`).
+ * `smsReserved` es lo COMPROMETIDO (reservado al enviar/programar) y es la base
+ * del control de cupo; `smsSent` es lo confirmado por la conciliación.
+ */
+export type MessagingUsage = {
+  month: string; // 'YYYY-MM' en la zona de la app
+  smsReserved: number;
+  smsSent: number;
+};
+
 /**
  * Branding for a tenant. Managed exclusively from the Control Plane
  * (no longer editable from inside the tenant app).
@@ -231,6 +293,7 @@ export const APP_MODULES = [
   { key: 'voters',               label: 'Votantes',                 group: 'Operación' },
   { key: 'voters_map',           label: 'Mapa de Votantes',         group: 'Operación' },
   { key: 'network',              label: 'Mapa de Red',              group: 'Operación' },
+  { key: 'messaging_sms',        label: 'Mensajería SMS',           group: 'Comunicación' },
   { key: 'activities_calendar',  label: 'Calendario',               group: 'Actividades' },
   { key: 'activities_calls',     label: 'Llamadas',                 group: 'Actividades' },
   { key: 'activities_tasks',     label: 'Tareas',                   group: 'Actividades' },
@@ -264,6 +327,7 @@ export const PERMISSION_GROUP_MODULES: Record<string, AppModuleKey[]> = {
   task: ['activities_calendar', 'activities_tasks'],
   call: ['activities_calls'],
   form: ['admin_forms'],
+  message: ['messaging_sms'],
   report: ['analysis_campaign', 'analysis_strategies', 'analysis_social'],
   setting: ['admin_settings'],
   // Mapeado a [] a propósito: `log` (auditoría) es EXCLUSIVO de la administración
@@ -282,6 +346,8 @@ export type Plan = WithId<{
     maxRoles?: number;
     /** Máximo de campañas activas (no archivadas). 0/ausente = ilimitado. */
     maxCampaigns?: number;
+    /** Cupo de SMS por mes (contado por nosotros). 0/ausente = ilimitado. */
+    maxSmsPerMonth?: number;
     /** Precio por ciclo de facturación (el tenant hereda el de su ciclo). */
     prices?: { monthly?: number; semiannual?: number; annual?: number };
     /** Moneda de los precios (ej. 'COP', 'USD'). */
@@ -375,6 +441,8 @@ export type Tenant = WithId<{
     maxUsers?: number;
     maxRoles?: number;
     maxCampaigns?: number;
+    /** Cupo de SMS por mes, denormalizado desde el plan. 0/ausente = ilimitado. */
+    maxSmsPerMonth?: number;
     /** Facturación denormalizada (ciclo, monto, cobertura, estado). */
     billing?: TenantBilling;
     /** Named Firestore database that holds this tenant's data, e.g. "tenant-acme". */
@@ -407,6 +475,8 @@ export const platformPermissionGroups: Record<string, readonly string[]> = {
     setting: ["update"],
     /** Ubicaciones (países y municipios activos para tenants/mapas). */
     location: ["read", "update"],
+    /** Mensajería: configurar integración SMS, cupos por plan y uso por tenant. */
+    messaging: ["read", "update"],
 };
 
 const generatePlatformPermissions = (): readonly string[] => {
