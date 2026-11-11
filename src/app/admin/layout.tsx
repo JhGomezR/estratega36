@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Loader2, Building2, Users, ShieldCheck, BarChart3, Image as ImageIcon, Package, Bell, ScrollText, CircleDollarSign, Settings, MapPin, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Loader2, Building2, Users, ShieldCheck, BarChart3, Image as ImageIcon, Package, Bell, ScrollText, CircleDollarSign, Settings, MapPin, MessageSquare, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useDoc, useMemoFirebase, usePlatformClaims, useTenantResolution } from '@/firebase';
 import { usePlatformPermissions } from '@/hooks/usePlatformPermissions';
 import { signOut } from 'firebase/auth';
@@ -23,6 +23,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
     items: [
       { href: '/admin/stats', label: 'Estadísticas', icon: BarChart3, perm: 'stats:read' },
       { href: '/admin/billing', label: 'Facturación', icon: CircleDollarSign, perm: 'billing:read' },
+      { href: '/admin/messaging', label: 'Mensajería', icon: MessageSquare, perm: 'messaging:read' },
       { href: '/admin/notifications', label: 'Notificaciones', icon: Bell, perm: 'notification:read' },
       { href: '/admin/plans', label: 'Planes', icon: Package, perm: 'plan:read' },
       { href: '/admin/tenants', label: 'Tenants', icon: Building2, perm: 'tenant:read' },
