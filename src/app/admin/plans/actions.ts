@@ -133,11 +133,11 @@ export async function seedDefaultPlans(input: {
     const defaults: Record<string, Seed> = {
       basico: {
         name: 'Básico',
-        modules: ['campaigns', 'voters', ...ADMIN_BASE],
+        modules: ['campaigns', 'voters', 'messaging_sms', ...ADMIN_BASE],
         maxUsers: 5,
         maxRoles: 3,
         maxCampaigns: 1,
-        maxSmsPerMonth: 0,
+        maxSmsPerMonth: 500,
         prices: { monthly: 50000, semiannual: 270000, annual: 480000 },
       },
       estratega: {
