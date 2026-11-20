@@ -1,39 +1,36 @@
-# Stack WhatsApp — Fase A
+# Stack WhatsApp — Evolution API + Redis
 
-Stack **aislado** del módulo WhatsApp. **Levántalo primero en STAGING.** No comparte datos con la app
-principal ni con Firestore.
+Stack del gateway de WhatsApp. **Postgres NO vive aquí**: es un servicio aparte en
+[`deploy/postgres`](../postgres/README.md), compartido por la red externa `estratega_data`.
 
 ## Piezas
 - **evolution** — gateway de WhatsApp (Evolution API v2.3.7). Solo gateway: el motor de flujos vive en
-  la app Estratega (editor React Flow + intérprete propio).
-- **redis** — caché de Evolution.
-- **postgres** — una instancia `pgvector/pgvector:pg16` con dos bases:
-  - `evolution` — la usa Evolution (la crea `sql/000-create-evolution-db.sql`).
-  - `estratega_wa` — datastore del módulo (schema `whatsapp` + pgvector), para la app (Fase B).
+  la app Estratega (editor React Flow + intérprete propio). Persiste en el Postgres compartido.
+- **redis** — caché de Evolution (local a este stack).
 
-## Puesta en marcha (staging)
+## Puesta en marcha (STAGING), en ORDEN
 ```bash
+# 0) El servicio de datos debe estar arriba primero (ver deploy/postgres/README.md):
+#    docker network create estratega_data   # una sola vez
+#    cd deploy/postgres && docker compose up -d
+
+# 1) Este stack:
 cd deploy/whatsapp-stack
 cp .env.example .env
-# Genera y pega POSTGRES_PASSWORD y EVOLUTION_API_KEY:
-#   openssl rand -base64 32
+#   POSTGRES_USER/PASSWORD = los MISMOS del stack postgres
+#   EVOLUTION_API_KEY: openssl rand -base64 32
 docker compose up -d
 ```
 
 ## Verificación
 ```bash
-# pgvector activo en la BD del módulo:
-docker compose exec postgres psql -U estratega -d estratega_wa -c "SELECT extname FROM pg_extension WHERE extname='vector';"
-# tablas creadas:
-docker compose exec postgres psql -U estratega -d estratega_wa -c "\dt whatsapp.*"
-# Evolution responde:
-curl -s https://$EVOLUTION_DOMAIN/ | head
+docker compose ps                        # evolution + redis arriba
+curl -s https://$EVOLUTION_DOMAIN/ | head # Evolution responde
 ```
 
 ## Notas
-- Los scripts `sql/` corren **solo en el primer arranque** (volumen vacío). Si cambias el schema
-  después, aplica migraciones manualmente (no se re-ejecutan).
-- Postgres **no** se expone a internet (sin `ports:`); solo accesible dentro de las redes Docker.
-- La app (Fase B) se conectará a `estratega_wa` vía `DATABASE_URL`.
+- Evolution se conecta a `postgres:5432/evolution` resolviéndolo por la red `estratega_data`.
+- No hay `depends_on` cruzado con Postgres (está en otro stack): Evolution reintenta la conexión al
+  arrancar, por eso basta con levantar el stack postgres primero.
 - Verifica el tag `atendai/evolution-api:v2.3.7` en Docker Hub antes de desplegar.
-- Rollback: `docker compose down` (añade `-v` para borrar también los volúmenes de datos).
+- Rollback: `docker compose down` (no borra datos: viven en el stack postgres).

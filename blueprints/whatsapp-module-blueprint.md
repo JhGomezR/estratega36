@@ -69,8 +69,9 @@ EstrategaWeb/
 ├── src/app/messaging/whatsapp/                # NUEVO — UI cliente (editor, KB, conexión, pruebas)
 ├── src/app/admin/whatsapp/                    # NUEVO — panel plataforma (instancias, salud, uso)
 ├── src/app/api/whatsapp/webhook/route.ts      # NUEVO — recibe eventos Evolution (firmado)
-├── deploy/whatsapp-stack/docker-compose.yml   # NUEVO — Evolution + Redis + Postgres(pgvector)
-└── deploy/whatsapp-stack/sql/001-init.sql     # NUEVO — schema + pgvector + tablas + índices
+├── deploy/postgres/docker-compose.yml         # NUEVO — servicio de DATOS Postgres(pgvector), STACK PROPIO
+├── deploy/postgres/sql/001-init.sql           # NUEVO — schema + pgvector + tablas + índices
+└── deploy/whatsapp-stack/docker-compose.yml   # NUEVO — Evolution + Redis (se conecta al Postgres compartido)
 ```
 
 ## §4 Data Model — Delta (Postgres, schema `whatsapp`; todo con `tenant_id`)
@@ -120,10 +121,12 @@ Stack: credenciales Postgres, secreto de Evolution. `openssl rand -base64 32`; d
 ## §9 Build order (fases; cada paso con Done-when + verify + checkpoint)
 
 **Fase A — Infra (sin tocar la app)**
-1. `deploy/whatsapp-stack`: **Evolution v2.3.7** + Redis + **Postgres `pgvector/pgvector`**;
-   `001-init.sql` crea schema/tablas/extensión/índices. Tras Traefik. **Verify:** `up -d` en staging;
-   Evolution `GET /` OK; `SELECT extname FROM pg_extension WHERE extname='vector'` devuelve fila.
-   **Checkpoint:** stack aislado; `down` revierte.
+1. **Dos stacks separados + red externa `estratega_data`:** `deploy/postgres` (servicio de DATOS
+   `pgvector/pgvector`, su propio volumen y `001-init.sql`) y `deploy/whatsapp-stack` (**Evolution
+   v2.3.7** + Redis, se conecta al Postgres por la red compartida). Postgres como docker ADICIONAL
+   para que el dato persista independiente de recrear app/Evolution. Tras Traefik. **Verify:** `up -d`
+   del stack postgres primero; `SELECT extname FROM pg_extension WHERE extname='vector'` devuelve
+   fila; luego Evolution `GET /` OK. **Checkpoint:** stacks aislados; `down` revierte sin perder datos.
 2. Conectar número de prueba (Baileys) y configurar el webhook de Evolution hacia un endpoint eco.
    **Verify:** el webhook llega firmado y se valida.
 
