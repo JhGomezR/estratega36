@@ -28,6 +28,9 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       FIREBASE_SERVICE_ACCOUNT_KEY: ${FIREBASE_SERVICE_ACCOUNT_KEY:-}
       NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
+      # Secretos de runtime (server-side, NO NEXT_PUBLIC → no requieren rebuild).
+      MESSAGING_ENC_KEY: ${MESSAGING_ENC_KEY:-}
+      CRON_SECRET: ${CRON_SECRET:-}
     expose:
       - "3000"
     networks:
@@ -40,12 +43,34 @@ services:
       - "traefik.http.routers.estratega360.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
       - "traefik.http.routers.estratega360.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
       - "traefik.http.services.estratega360.loadbalancer.server.port=3000"
+      # --- Ofelia: dispara los crons DENTRO de este contenedor (alpine → wget). ---
+      # El secreto se expande DENTRO de `app` (que ya tiene CRON_SECRET en su env):
+      # `$$CRON_SECRET` evita la interpolación de compose → el valor real NUNCA
+      # queda en los labels ni en `docker inspect`, solo el literal "$CRON_SECRET".
+      - "ofelia.enabled=true"
+      - "ofelia.job-exec.sms-reconcile.schedule=@every 5m"
+      - "ofelia.job-exec.sms-reconcile.command=sh -c \"wget -qO- http://127.0.0.1:3000/api/cron/sms-reconcile?key=$$CRON_SECRET\""
+      - "ofelia.job-exec.billing.schedule=@daily"
+      - "ofelia.job-exec.billing.command=sh -c \"wget -qO- http://127.0.0.1:3000/api/cron/billing?key=$$CRON_SECRET\""
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/',r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 40s
+
+  # Scheduler de crons. Lee los labels "ofelia.*" del contenedor `app` y ejecuta
+  # los comandos DENTRO de él (job-exec). Monta el socket de Docker en SOLO LECTURA.
+  ofelia:
+    image: mcuadros/ofelia:latest
+    depends_on:
+      - app
+    command: daemon --docker
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - default
 
 networks:
   # Red interna del proyecto (la crea Compose sola).
