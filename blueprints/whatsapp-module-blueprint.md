@@ -177,8 +177,10 @@ Rollback app = revertir delta `src/` (módulos off por plan no se muestran). Rol
 - **R3 — Aislamiento multi-tenant (CRÍTICO):** toda query con `tenant_id`; retrieval pgvector por
   tenant; webhook resuelve tenant por `instance`. **Foco Cyber Neo:** inyección SQL (queries
   parametrizadas), IDOR/tenant-bleed, SSRF en el nodo `http`, auth del webhook, secretos cifrados.
-- **R4 — Flujos que cuelgan:** el validador de grafo es obligatorio antes de publicar; el intérprete
-  debe tener timeouts/estado de "sin salida" controlado.
+- **R4 — Flujos que cuelgan / ReDoS:** el validador de grafo es obligatorio antes de publicar; el
+  intérprete debe tener timeouts/estado de "sin salida" controlado. **El nodo `condition` con op
+  `regex` usa un patrón suministrado por el tenant → el intérprete DEBE protegerse contra ReDoS**
+  (regex con límite de tiempo / motor seguro, o restringir a `equals`/`contains` para no-admins).
 - **R5 — Costo:** +Evolution+Redis+Postgres. IA por uso, acotada por cupo del plan.
 - **R6 — Segundo datastore:** operar Postgres (backups, migraciones) junto a Firebase.
 
