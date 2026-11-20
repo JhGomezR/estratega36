@@ -120,6 +120,7 @@ export const permissionGroups: Record<string, readonly string[]> = {
   call: ["read", "create", "update", "delete"],
   form: ["read", "create", "update", "delete"],
   message: ["read", "create"],
+  whatsapp: ["read", "create", "update"],
   report: ["read"],
   setting: ["update"],
   log: ["read"],
@@ -294,6 +295,8 @@ export const APP_MODULES = [
   { key: 'voters_map',           label: 'Mapa de Votantes',         group: 'Operación' },
   { key: 'network',              label: 'Mapa de Red',              group: 'Operación' },
   { key: 'messaging_sms',        label: 'Mensajería SMS',           group: 'Comunicación' },
+  { key: 'whatsapp_automation',  label: 'WhatsApp Automatizado',    group: 'Comunicación' },
+  { key: 'whatsapp_ai',          label: 'WhatsApp IA',              group: 'Comunicación' },
   { key: 'activities_calendar',  label: 'Calendario',               group: 'Actividades' },
   { key: 'activities_calls',     label: 'Llamadas',                 group: 'Actividades' },
   { key: 'activities_tasks',     label: 'Tareas',                   group: 'Actividades' },
@@ -328,6 +331,7 @@ export const PERMISSION_GROUP_MODULES: Record<string, AppModuleKey[]> = {
   call: ['activities_calls'],
   form: ['admin_forms'],
   message: ['messaging_sms'],
+  whatsapp: ['whatsapp_automation', 'whatsapp_ai'],
   report: ['analysis_campaign', 'analysis_strategies', 'analysis_social'],
   setting: ['admin_settings'],
   // Mapeado a [] a propósito: `log` (auditoría) es EXCLUSIVO de la administración
@@ -348,6 +352,8 @@ export type Plan = WithId<{
     maxCampaigns?: number;
     /** Cupo de SMS por mes (contado por nosotros). 0/ausente = ilimitado. */
     maxSmsPerMonth?: number;
+    /** Cupo de mensajes de WhatsApp por mes (contado por nosotros). 0/ausente = ilimitado. */
+    maxWhatsappPerMonth?: number;
     /** Precio por ciclo de facturación (el tenant hereda el de su ciclo). */
     prices?: { monthly?: number; semiannual?: number; annual?: number };
     /** Moneda de los precios (ej. 'COP', 'USD'). */
@@ -443,6 +449,8 @@ export type Tenant = WithId<{
     maxCampaigns?: number;
     /** Cupo de SMS por mes, denormalizado desde el plan. 0/ausente = ilimitado. */
     maxSmsPerMonth?: number;
+    /** Cupo de WhatsApp por mes, denormalizado desde el plan. 0/ausente = ilimitado. */
+    maxWhatsappPerMonth?: number;
     /** Facturación denormalizada (ciclo, monto, cobertura, estado). */
     billing?: TenantBilling;
     /** Named Firestore database that holds this tenant's data, e.g. "tenant-acme". */
@@ -477,6 +485,8 @@ export const platformPermissionGroups: Record<string, readonly string[]> = {
     location: ["read", "update"],
     /** Mensajería: configurar integración SMS, cupos por plan y uso por tenant. */
     messaging: ["read", "update"],
+    /** WhatsApp: configurar integración (Evolution), salud de instancias y uso por tenant. */
+    whatsapp: ["read", "update"],
 };
 
 const generatePlatformPermissions = (): readonly string[] => {

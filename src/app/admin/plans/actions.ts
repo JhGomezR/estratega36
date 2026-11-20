@@ -28,6 +28,8 @@ const PlanInput = z.object({
   maxCampaigns: z.number().int().min(0).optional(),
   /** Cupo de SMS por mes. 0 = ilimitado. */
   maxSmsPerMonth: z.number().int().min(0).optional(),
+  /** Cupo de mensajes de WhatsApp por mes. 0 = ilimitado. */
+  maxWhatsappPerMonth: z.number().int().min(0).optional(),
   /** Precios por ciclo (0/ausente = sin precio definido). */
   prices: z
     .object({
@@ -52,6 +54,7 @@ export async function upsertPlan(
     const maxRoles = data.maxRoles ?? 0;
     const maxCampaigns = data.maxCampaigns ?? 0;
     const maxSmsPerMonth = data.maxSmsPerMonth ?? 0;
+    const maxWhatsappPerMonth = data.maxWhatsappPerMonth ?? 0;
     const id = data.planId || slugify(data.name);
     if (!id) return { success: false, error: 'Nombre de plan inválido.' };
 
@@ -71,6 +74,7 @@ export async function upsertPlan(
         maxRoles,
         maxCampaigns,
         maxSmsPerMonth,
+        maxWhatsappPerMonth,
         prices,
         currency,
         status: data.status,
@@ -86,7 +90,7 @@ export async function upsertPlan(
     if (!affected.empty) {
       const batch = adminDb.batch();
       affected.docs.forEach((d) => {
-        const upd: Record<string, unknown> = { planModules: modules, maxUsers, maxRoles, maxCampaigns, maxSmsPerMonth };
+        const upd: Record<string, unknown> = { planModules: modules, maxUsers, maxRoles, maxCampaigns, maxSmsPerMonth, maxWhatsappPerMonth };
         // Propagar el precio al monto de facturación del tenant según SU ciclo.
         const cycle = (d.data() as { billing?: { cycle?: BillingCycle } })?.billing?.cycle;
         if (cycle) {
@@ -129,7 +133,11 @@ export async function seedDefaultPlans(input: {
   try {
     await requirePlatformAdmin(input.idToken);
     const ADMIN_BASE = ['admin_roles', 'admin_users', 'admin_settings'];
-    type Seed = { name: string; modules: string[]; maxUsers: number; maxRoles: number; maxCampaigns: number; maxSmsPerMonth: number; prices: { monthly: number; semiannual: number; annual: number } };
+    // Módulos declarados pero AÚN NO construidos: no se incluyen en los planes
+    // semilla todavía (evita mostrar nav a una página inexistente). Quitar de
+    // aquí cuando el módulo esté funcional.
+    const NOT_READY = ['whatsapp_automation', 'whatsapp_ai'];
+    type Seed = { name: string; modules: string[]; maxUsers: number; maxRoles: number; maxCampaigns: number; maxSmsPerMonth: number; maxWhatsappPerMonth: number; prices: { monthly: number; semiannual: number; annual: number } };
     const defaults: Record<string, Seed> = {
       basico: {
         name: 'Básico',
@@ -138,6 +146,7 @@ export async function seedDefaultPlans(input: {
         maxRoles: 3,
         maxCampaigns: 1,
         maxSmsPerMonth: 500,
+        maxWhatsappPerMonth: 0,
         prices: { monthly: 50000, semiannual: 270000, annual: 480000 },
       },
       estratega: {
@@ -151,16 +160,17 @@ export async function seedDefaultPlans(input: {
         maxRoles: 8,
         maxCampaigns: 5,
         maxSmsPerMonth: 5000,
+        maxWhatsappPerMonth: 0,
         prices: { monthly: 120000, semiannual: 650000, annual: 1200000 },
       },
       // El plan tope habilita TODO y sin límites (0 = ilimitado).
-      '360': { name: '360', modules: [...VALID_MODULES], maxUsers: 0, maxRoles: 0, maxCampaigns: 0, maxSmsPerMonth: 0, prices: { monthly: 250000, semiannual: 1400000, annual: 2600000 } },
+      '360': { name: '360', modules: VALID_MODULES.filter((m) => !NOT_READY.includes(m)), maxUsers: 0, maxRoles: 0, maxCampaigns: 0, maxSmsPerMonth: 0, maxWhatsappPerMonth: 0, prices: { monthly: 250000, semiannual: 1400000, annual: 2600000 } },
     };
     const batch = adminDb.batch();
     for (const [id, p] of Object.entries(defaults)) {
       batch.set(
         adminDb.collection('plans').doc(id),
-        { name: p.name, description: '', modules: p.modules, maxUsers: p.maxUsers, maxRoles: p.maxRoles, maxCampaigns: p.maxCampaigns, maxSmsPerMonth: p.maxSmsPerMonth, prices: p.prices, currency: 'COP', status: 'activo' },
+        { name: p.name, description: '', modules: p.modules, maxUsers: p.maxUsers, maxRoles: p.maxRoles, maxCampaigns: p.maxCampaigns, maxSmsPerMonth: p.maxSmsPerMonth, maxWhatsappPerMonth: p.maxWhatsappPerMonth, prices: p.prices, currency: 'COP', status: 'activo' },
         { merge: true }
       );
     }

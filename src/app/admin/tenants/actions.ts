@@ -112,6 +112,7 @@ export async function provisionTenant(
         maxRoles?: number;
         maxCampaigns?: number;
         maxSmsPerMonth?: number;
+        maxWhatsappPerMonth?: number;
         prices?: { monthly?: number; semiannual?: number; annual?: number };
         currency?: string;
       } | undefined)
@@ -121,6 +122,7 @@ export async function provisionTenant(
   const maxRoles = planData?.maxRoles;
   const maxCampaigns = planData?.maxCampaigns;
   const maxSmsPerMonth = planData?.maxSmsPerMonth;
+  const maxWhatsappPerMonth = planData?.maxWhatsappPerMonth;
 
   // Facturación: monto heredado del plan según el ciclo; el primer ciclo va
   // incluido desde createdAt (paidThrough = createdAt + ciclo → nace "al día").
@@ -145,6 +147,7 @@ export async function provisionTenant(
     ...(typeof maxRoles === 'number' ? { maxRoles } : {}),
     ...(typeof maxCampaigns === 'number' ? { maxCampaigns } : {}),
     ...(typeof maxSmsPerMonth === 'number' ? { maxSmsPerMonth } : {}),
+    ...(typeof maxWhatsappPerMonth === 'number' ? { maxWhatsappPerMonth } : {}),
     billing,
     databaseId,
     ownerUid: '',
@@ -261,6 +264,7 @@ export async function changeTenantPlan(input: {
       maxRoles?: number;
       maxCampaigns?: number;
       maxSmsPerMonth?: number;
+      maxWhatsappPerMonth?: number;
       prices?: { monthly?: number; semiannual?: number; annual?: number };
       currency?: string;
     } | undefined;
@@ -269,6 +273,7 @@ export async function changeTenantPlan(input: {
     const maxRoles = planData?.maxRoles ?? 0;
     const maxCampaigns = planData?.maxCampaigns ?? 0;
     const maxSmsPerMonth = planData?.maxSmsPerMonth ?? 0;
+    const maxWhatsappPerMonth = planData?.maxWhatsappPerMonth ?? 0;
 
     // Recalcular el monto de facturación con el precio del nuevo plan para el
     // ciclo ACTUAL del tenant (sin tocar paidThrough ni el estado).
@@ -278,7 +283,7 @@ export async function changeTenantPlan(input: {
       ? { 'billing.amount': planPriceFor(planData?.prices, currentCycle), 'billing.currency': (planData?.currency || 'COP').toUpperCase() }
       : {};
 
-    await tenantRef.update({ plan: input.plan, planModules: modules, maxUsers, maxRoles, maxCampaigns, maxSmsPerMonth, ...billingUpdate });
+    await tenantRef.update({ plan: input.plan, planModules: modules, maxUsers, maxRoles, maxCampaigns, maxSmsPerMonth, maxWhatsappPerMonth, ...billingUpdate });
     await logPlatformAudit(caller, 'tenant:change_plan', { tenantId: input.tenantId, plan: input.plan });
     return { success: true };
   } catch (e: any) {

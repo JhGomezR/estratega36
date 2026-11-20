@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react"
 import {
   Activity,
   Bell,
+  Bot,
   BrainCircuit,
   Building,
   Calendar,
@@ -19,6 +20,7 @@ import {
   Target,
   UserCog,
   Users,
+  Workflow,
 } from "lucide-react"
 
 /**
@@ -139,6 +141,20 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: MessageSquare,
         permission: "message:read",
         module: "messaging_sms",
+      },
+      {
+        href: "/messaging/whatsapp",
+        label: "WhatsApp Automatizado",
+        icon: Workflow,
+        permission: "whatsapp:read",
+        module: "whatsapp_automation",
+      },
+      {
+        href: "/messaging/whatsapp",
+        label: "WhatsApp IA",
+        icon: Bot,
+        permission: "whatsapp:read",
+        module: "whatsapp_ai",
       },
     ],
   },

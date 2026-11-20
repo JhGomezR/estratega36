@@ -14,7 +14,7 @@ import { monthKeyTZ } from '@/lib/tz';
 
 async function tenantLimit(
   tenantId: string,
-  field: 'maxUsers' | 'maxRoles' | 'maxCampaigns' | 'maxSmsPerMonth'
+  field: 'maxUsers' | 'maxRoles' | 'maxCampaigns' | 'maxSmsPerMonth' | 'maxWhatsappPerMonth'
 ): Promise<number> {
   const snap = await adminDb.collection('tenants').doc(tenantId).get();
   const value = (snap.data() as Record<string, unknown> | undefined)?.[field];
