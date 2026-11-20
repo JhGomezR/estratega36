@@ -1,0 +1,98 @@
+# Estratega 360 — Stack del módulo WhatsApp (AISLADO de la app principal).
+#
+#   cd deploy/whatsapp-stack && cp .env.example .env   (y rellena los valores)
+#   docker compose up -d
+#
+# Piezas:
+#   - evolution : gateway de WhatsApp (solo gateway; el motor de flujos vive en la app Estratega).
+#   - redis     : caché de Evolution.
+#   - postgres  : UNA instancia con pgvector. Dos bases de datos:
+#                   · evolution    -> la usa Evolution (la crea 000-create-evolution-db.sql)
+#                   · estratega_wa -> datastore del módulo (schema whatsapp + pgvector), para la app
+#
+# Se une a la red EXTERNA de Traefik (traefik_net), igual que la app principal.
+# NOTA: este stack es para STAGING primero. No comparte datos con Firestore.
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-estratega}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+      # BD por defecto = la del módulo; el init crea también la de Evolution.
+      POSTGRES_DB: ${WA_DB_NAME:-estratega_wa}
+    volumes:
+      - wa_pgdata:/var/lib/postgresql/data
+      # Scripts de init (corren SOLO en el primer arranque, BD vacía).
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    # Sin `ports:` → NO se expone a internet; solo accesible dentro de las redes.
+    networks:
+      - default
+      - traefik
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-estratega} -d ${WA_DB_NAME:-estratega_wa}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - wa_redisdata:/data
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  evolution:
+    # Pin v2.3.7: v2.4.0+ exige activación de licencia. Verifica el tag en Docker Hub.
+    image: atendai/evolution-api:v2.3.7
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVER_URL: https://${EVOLUTION_DOMAIN}
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?define EVOLUTION_API_KEY en .env}
+      # Persistencia en Postgres (BD propia de Evolution).
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://${POSTGRES_USER:-estratega}:${POSTGRES_PASSWORD}@postgres:5432/evolution?schema=public
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "true"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      # Caché Redis.
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://redis:6379/0
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_LOCAL_ENABLED: "false"
+    networks:
+      - default
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik_net"
+      - "traefik.http.routers.evolution.rule=Host(`${EVOLUTION_DOMAIN}`)"
+      - "traefik.http.routers.evolution.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.evolution.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.services.evolution.loadbalancer.server.port=8080"
+
+volumes:
+  wa_pgdata:
+  wa_redisdata:
+
+networks:
+  default:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik_net}
