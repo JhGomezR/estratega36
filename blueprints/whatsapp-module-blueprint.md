@@ -157,9 +157,13 @@ Stack: credenciales Postgres, secreto de Evolution. `openssl rand -base64 32`; d
    `whatsapp_ai`). **Verify:** pregunta por WhatsApp → responde desde la KB del tenant; aislamiento
    (tenant A no recupera KB de B); nodo `ai` oculto si el módulo no está habilitado.
 
-**Fase F — Provisión por tenant, admin y cierre**
-8. Provisión: crear instancia Evolution del tenant + `wa_tenant_config`. `admin/whatsapp`: salud + uso.
-   **Verify:** segundo tenant con su número/flujo/KB sin cruce; panel lista instancias y consumo.
+**Fase F — Provisión por tenant, admin y cierre — ✅ CONSTRUIDO**
+8. Construido: `connect-actions.ts` (provisión idempotente: crea instancia Evolution derivada del
+   tenant + registra webhook + QR de emparejamiento + `wa_tenant_config`), panel de conexión del tenant
+   (`connection-panel.tsx`: estado, uso del mes, QR con polling), y `admin/whatsapp` (vista cross-tenant
+   de instancias/conexión/consumo, `requirePlatformPermission('whatsapp:read')`) + entrada en el menú.
+   **Verify (con stack en staging):** segundo tenant con su número/flujo sin cruce; panel lista
+   instancias y consumo.
 9. Tests (Jest): intérprete (avance/ramas/espera), validador de flujo, aislamiento KB/tenant, auth
    webhook, conteo de cupo, queries parametrizadas. **Verify:** `npm test` verde.
 

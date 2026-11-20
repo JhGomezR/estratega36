@@ -90,6 +90,36 @@ export async function upsertConfig(input: {
   );
 }
 
+export interface AdminWaRow {
+  tenantId: string;
+  evolutionInstance: string;
+  number: string | null;
+  connected: boolean;
+  sentThisMonth: number;
+}
+
+/**
+ * Vista CROSS-TENANT para el panel de plataforma (solo la invoca una acción que
+ * ya verificó `requirePlatformPermission`). Une config + uso del mes.
+ */
+export async function listAllConfigsWithUsage(month: string): Promise<AdminWaRow[]> {
+  const { rows } = await query<any>(
+    `SELECT c.tenant_id, c.evolution_instance, c.number, c.connected,
+            COALESCE(u.wa_sent, 0) AS sent
+       FROM wa_tenant_config c
+       LEFT JOIN wa_usage u ON u.tenant_id = c.tenant_id AND u.month = $1
+      ORDER BY c.updated_at DESC`,
+    [month]
+  );
+  return rows.map((r) => ({
+    tenantId: r.tenant_id,
+    evolutionInstance: r.evolution_instance,
+    number: r.number,
+    connected: r.connected,
+    sentThisMonth: Number(r.sent) || 0,
+  }));
+}
+
 // -------- Flujos --------
 
 export async function listFlows(tenantId: string): Promise<StoredFlow[]> {
