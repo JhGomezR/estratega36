@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS wa_session (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS wa_session_tenant_jid_idx ON wa_session (tenant_id, remote_jid);
 
--- Base de conocimiento por tenant (RAG). Gemini text-embedding-004 => 768 dims.
+-- Base de conocimiento por tenant (RAG). Gemini gemini-embedding-001 a 768 dims
+-- (outputDimensionality=768, para cuadrar con esta columna).
 CREATE TABLE IF NOT EXISTS wa_kb (
   id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id  TEXT NOT NULL,

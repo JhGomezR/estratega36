@@ -140,10 +140,16 @@ Stack: credenciales Postgres, secreto de Evolution. `openssl rand -base64 32`; d
    panel de config por nodo). Guardar flujo → validar → `wa_flow`. **Verify:** un tenant crea, guarda
    y recarga un flujo; validación rechaza un flujo con nodo colgado.
 
-**Fase D — Intérprete + Evolution (automatización end-to-end)**
-6. `evolution.ts` (envío) + `wa-interpreter.ts` + `webhook/route.ts`. **Verify:** un flujo de prueba
-   (saludo → menú → respuesta) funciona por WhatsApp real; `wa_session` avanza; idempotencia por
-   `message_id`; `wa_usage` incrementa; cupo del plan se respeta.
+**Fase D — Intérprete + Evolution (automatización end-to-end) — ✅ CONSTRUIDO (D-wiring)**
+6. Construido y cableado: `pg.ts` (pool Postgres), `evolution.ts` (envío/instancias), `ssrf.ts`
+   (guarda anti-SSRF con resolución DNS), `wa-store.ts` (flujos/sesiones/cupo, todo por `tenant_id`),
+   `webhook/route.ts` (auth por `x-webhook-secret` en tiempo constante → dedupe por `message_id` →
+   intérprete con efectos inyectados → envío con cupo → persistencia de sesión),
+   `messaging/whatsapp/actions.ts` (guardar/publicar flujo, validado en servidor) y la página conectada
+   (cargar/guardar/publicar). `.env` de producción y app unida a la red `estratega_data`.
+   **Verify (pendiente con stack en staging):** flujo de prueba (saludo → menú → respuesta) por
+   WhatsApp real; `wa_session` avanza; idempotencia por `message_id`; `wa_usage` incrementa; cupo del
+   plan se respeta.
 
 **Fase E — IA/RAG (nodo `ai`)**
 7. `whatsapp-kb.ts` + UI de KB: subir docs → embeddings Gemini → `wa_kb` (pgvector) con `tenant_id`.
@@ -190,6 +196,22 @@ Rollback app = revertir delta `src/` (módulos off por plan no se muestran). Rol
 ### Validación de seguridad (regla de flujo)
 Al construir: graphify → este blueprint (Architect) → **Cyber Neo** sobre el diff (foco R3/R4).
 Hallazgos → de vuelta al blueprint para corregir y re-validar.
+
+### §20.5 Registro Cyber Neo — Fase D-wiring (validado)
+Alcance: `pg.ts`, `evolution.ts`, `ssrf.ts`, `wa-store.ts`, `whatsapp-rag.ts`, `webhook/route.ts`,
+`messaging/whatsapp/actions.ts`, `page.tsx`. Resultado: **sin hallazgos críticos/altos.**
+- **SQLi (CWE-89):** todas las queries parametrizadas (`$1..$n`); el literal `::vector` se pasa como
+  parámetro con valores numéricos. ✔
+- **Auth webhook (CWE-287/208):** `x-webhook-secret` comparado en **tiempo constante**
+  (`timingSafeEqual` con guarda de longitud). ✔
+- **SSRF nodo `http` (CWE-918):** esquema http(s), blocklist de hosts/IP internas **+ resolución DNS**
+  (rechaza dominios públicos que apuntan a IP privada), `redirect: manual`, timeout. ✔
+- **IDOR/tenant-bleed (CWE-639):** toda operación por `ctx.tenantId` (nunca del cliente); el webhook
+  resuelve el tenant por `instance`; cada query filtra `tenant_id`. ✔
+- **Secretos:** credenciales de grado militar en `.env` (git-ignored, verificado); Postgres sin
+  exposición a internet; nada hardcodeado en el código. ✔
+- **Hardening pendiente (info, no bloqueante):** rate-limit del webhook (mitigado por cupo mensual y
+  IA solo en nodo `ai`); política de retención de `wa_messages` (PII).
 
 ## Secciones no aplicables
 §7 (auth reusa la existente), §8, §10, §11, §13-§18 → NOT APPLICABLE o cubiertas arriba.

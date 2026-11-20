@@ -1,0 +1,285 @@
+/**
+ * Acceso a datos del módulo WhatsApp sobre Postgres (schema `whatsapp`). SOLO
+ * servidor. TODO método recibe `tenantId` y filtra por él: el aislamiento
+ * multi-tenant lo garantiza esta capa + los Server Actions, no reglas de BD.
+ *
+ * Nunca interpola valores en SQL (siempre `$1,$2,...`).
+ */
+
+import { query, withTransaction } from '@/lib/pg';
+import type { WaFlowGraph } from '@/lib/wa-flow-schema';
+import type { SessionState } from '@/lib/wa-interpreter';
+
+export interface TenantWaConfig {
+  tenantId: string;
+  evolutionInstance: string;
+  number: string | null;
+  mode: 'baileys' | 'cloud';
+  connected: boolean;
+}
+
+export interface StoredFlow {
+  id: string;
+  name: string;
+  graph: WaFlowGraph;
+  status: 'draft' | 'published';
+  updatedAt: string;
+}
+
+// -------- Config por tenant / por instancia --------
+
+/** Resuelve el tenant a partir de la instancia Evolution (lo usa el webhook). */
+export async function getConfigByInstance(instance: string): Promise<TenantWaConfig | null> {
+  const { rows } = await query<any>(
+    `SELECT tenant_id, evolution_instance, number, mode, connected
+       FROM wa_tenant_config WHERE evolution_instance = $1`,
+    [instance]
+  );
+  if (!rows[0]) return null;
+  const r = rows[0];
+  return {
+    tenantId: r.tenant_id,
+    evolutionInstance: r.evolution_instance,
+    number: r.number,
+    mode: r.mode,
+    connected: r.connected,
+  };
+}
+
+export async function getConfig(tenantId: string): Promise<TenantWaConfig | null> {
+  const { rows } = await query<any>(
+    `SELECT tenant_id, evolution_instance, number, mode, connected
+       FROM wa_tenant_config WHERE tenant_id = $1`,
+    [tenantId]
+  );
+  if (!rows[0]) return null;
+  const r = rows[0];
+  return {
+    tenantId: r.tenant_id,
+    evolutionInstance: r.evolution_instance,
+    number: r.number,
+    mode: r.mode,
+    connected: r.connected,
+  };
+}
+
+/** Alta/actualización de la instancia de un tenant (fase F / aprovisionamiento). */
+export async function upsertConfig(input: {
+  tenantId: string;
+  evolutionInstance: string;
+  number?: string | null;
+  mode?: 'baileys' | 'cloud';
+  connected?: boolean;
+}): Promise<void> {
+  await query(
+    `INSERT INTO wa_tenant_config (tenant_id, evolution_instance, number, mode, connected, updated_at)
+       VALUES ($1,$2,$3,$4,$5, now())
+     ON CONFLICT (tenant_id) DO UPDATE SET
+       evolution_instance = EXCLUDED.evolution_instance,
+       number = EXCLUDED.number,
+       mode = EXCLUDED.mode,
+       connected = EXCLUDED.connected,
+       updated_at = now()`,
+    [
+      input.tenantId,
+      input.evolutionInstance,
+      input.number ?? null,
+      input.mode ?? 'baileys',
+      input.connected ?? false,
+    ]
+  );
+}
+
+// -------- Flujos --------
+
+export async function listFlows(tenantId: string): Promise<StoredFlow[]> {
+  const { rows } = await query<any>(
+    `SELECT id, name, graph, status, updated_at FROM wa_flow
+       WHERE tenant_id = $1 ORDER BY updated_at DESC`,
+    [tenantId]
+  );
+  return rows.map(mapFlow);
+}
+
+export async function getFlow(tenantId: string, id: string): Promise<StoredFlow | null> {
+  const { rows } = await query<any>(
+    `SELECT id, name, graph, status, updated_at FROM wa_flow WHERE tenant_id = $1 AND id = $2`,
+    [tenantId, id]
+  );
+  return rows[0] ? mapFlow(rows[0]) : null;
+}
+
+/** Flujo PUBLICADO del tenant (el que ejecuta el intérprete). */
+export async function getPublishedFlow(tenantId: string): Promise<StoredFlow | null> {
+  const { rows } = await query<any>(
+    `SELECT id, name, graph, status, updated_at FROM wa_flow
+       WHERE tenant_id = $1 AND status = 'published'
+       ORDER BY updated_at DESC LIMIT 1`,
+    [tenantId]
+  );
+  return rows[0] ? mapFlow(rows[0]) : null;
+}
+
+/** Crea o actualiza un flujo del tenant. Devuelve el id. */
+export async function saveFlow(input: {
+  tenantId: string;
+  id?: string | null;
+  name: string;
+  graph: WaFlowGraph;
+  status: 'draft' | 'published';
+}): Promise<string> {
+  if (input.id) {
+    const { rows } = await query<{ id: string }>(
+      `UPDATE wa_flow SET name = $3, graph = $4, status = $5, updated_at = now()
+         WHERE tenant_id = $1 AND id = $2 RETURNING id`,
+      [input.tenantId, input.id, input.name, JSON.stringify(input.graph), input.status]
+    );
+    if (!rows[0]) throw new Error('Flujo no encontrado para este tenant.');
+    return rows[0].id;
+  }
+  const { rows } = await query<{ id: string }>(
+    `INSERT INTO wa_flow (tenant_id, name, graph, status) VALUES ($1,$2,$3,$4) RETURNING id`,
+    [input.tenantId, input.name, JSON.stringify(input.graph), input.status]
+  );
+  return rows[0].id;
+}
+
+function mapFlow(r: any): StoredFlow {
+  return {
+    id: r.id,
+    name: r.name,
+    graph: typeof r.graph === 'string' ? JSON.parse(r.graph) : r.graph,
+    status: r.status,
+    updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at),
+  };
+}
+
+// -------- Sesiones (estado de cada conversación) --------
+
+export interface LoadedSession {
+  flowId: string | null;
+  state: SessionState;
+}
+
+export async function loadSession(tenantId: string, remoteJid: string): Promise<LoadedSession | null> {
+  const { rows } = await query<any>(
+    `SELECT flow_id, current_node, vars FROM wa_session
+       WHERE tenant_id = $1 AND remote_jid = $2`,
+    [tenantId, remoteJid]
+  );
+  if (!rows[0]) return null;
+  const r = rows[0];
+  return {
+    flowId: r.flow_id,
+    state: { currentNode: r.current_node, vars: (r.vars ?? {}) as Record<string, string> },
+  };
+}
+
+export async function saveSession(
+  tenantId: string,
+  remoteJid: string,
+  flowId: string | null,
+  state: SessionState
+): Promise<void> {
+  await query(
+    `INSERT INTO wa_session (tenant_id, remote_jid, flow_id, current_node, vars, updated_at)
+       VALUES ($1,$2,$3,$4,$5, now())
+     ON CONFLICT (tenant_id, remote_jid) DO UPDATE SET
+       flow_id = EXCLUDED.flow_id,
+       current_node = EXCLUDED.current_node,
+       vars = EXCLUDED.vars,
+       updated_at = now()`,
+    [tenantId, remoteJid, flowId, state.currentNode, JSON.stringify(state.vars)]
+  );
+}
+
+/** Borra la sesión cuando el flujo terminó (empieza limpia la próxima vez). */
+export async function clearSession(tenantId: string, remoteJid: string): Promise<void> {
+  await query(`DELETE FROM wa_session WHERE tenant_id = $1 AND remote_jid = $2`, [tenantId, remoteJid]);
+}
+
+// -------- Mensajes (log + idempotencia) --------
+
+/**
+ * Registra un mensaje ENTRANTE de forma idempotente. Devuelve `true` si es nuevo
+ * (hay que procesarlo) o `false` si ya se había procesado ese message_id.
+ */
+export async function recordInboundOnce(
+  tenantId: string,
+  messageId: string | null,
+  payload: unknown
+): Promise<boolean> {
+  if (!messageId) {
+    // Sin id no podemos deduplicar; lo registramos y procesamos.
+    await query(
+      `INSERT INTO wa_messages (tenant_id, direction, type, message_id, payload)
+         VALUES ($1,'in',NULL,NULL,$2)`,
+      [tenantId, JSON.stringify(payload ?? {})]
+    );
+    return true;
+  }
+  const { rowCount } = await query(
+    `INSERT INTO wa_messages (tenant_id, direction, type, message_id, payload)
+       VALUES ($1,'in',NULL,$2,$3)
+     ON CONFLICT (tenant_id, message_id) WHERE message_id IS NOT NULL DO NOTHING`,
+    [tenantId, messageId, JSON.stringify(payload ?? {})]
+  );
+  return rowCount > 0;
+}
+
+export async function recordOutbound(
+  tenantId: string,
+  type: 'ai' | 'auto',
+  text: string
+): Promise<void> {
+  await query(
+    `INSERT INTO wa_messages (tenant_id, direction, type, message_id, payload)
+       VALUES ($1,'out',$2,NULL,$3)`,
+    [tenantId, type, JSON.stringify({ text })]
+  );
+}
+
+// -------- Cupo mensual (espejo del patrón SMS) --------
+
+export interface WaUsage {
+  reserved: number;
+  sent: number;
+}
+
+export async function getUsage(tenantId: string, month: string): Promise<WaUsage> {
+  const { rows } = await query<any>(
+    `SELECT wa_reserved, wa_sent FROM wa_usage WHERE tenant_id = $1 AND month = $2`,
+    [tenantId, month]
+  );
+  return { reserved: rows[0]?.wa_reserved ?? 0, sent: rows[0]?.wa_sent ?? 0 };
+}
+
+/**
+ * Incrementa el contador de enviados de forma atómica, respetando el cupo.
+ * Semántica igual que SMS: `limit = 0` ⇒ ILIMITADO (siempre permite). Con
+ * `limit > 0`, devuelve `false` sin incrementar cuando ya se alcanzó el cupo.
+ */
+export async function incrementSentWithinQuota(
+  tenantId: string,
+  month: string,
+  limit: number
+): Promise<boolean> {
+  return withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO wa_usage (tenant_id, month) VALUES ($1,$2)
+         ON CONFLICT (tenant_id, month) DO NOTHING`,
+      [tenantId, month]
+    );
+    const { rows } = await client.query(
+      `SELECT wa_sent FROM wa_usage WHERE tenant_id = $1 AND month = $2 FOR UPDATE`,
+      [tenantId, month]
+    );
+    const sent: number = rows[0]?.wa_sent ?? 0;
+    if (limit > 0 && sent >= limit) return false; // cupo alcanzado
+    await client.query(
+      `UPDATE wa_usage SET wa_sent = wa_sent + 1 WHERE tenant_id = $1 AND month = $2`,
+      [tenantId, month]
+    );
+    return true;
+  });
+}

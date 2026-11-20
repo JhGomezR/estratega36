@@ -31,11 +31,20 @@ services:
       # Secretos de runtime (server-side, NO NEXT_PUBLIC → no requieren rebuild).
       MESSAGING_ENC_KEY: ${MESSAGING_ENC_KEY:-}
       CRON_SECRET: ${CRON_SECRET:-}
+      # --- Módulo WhatsApp: Postgres compartido + Evolution, por la red estratega_data ---
+      # DATABASE_URL apunta a la BD del módulo (estratega_wa) en el stack deploy/postgres.
+      DATABASE_URL: ${DATABASE_URL:-}
+      # Evolution por red INTERNA (no el dominio público).
+      EVOLUTION_URL: ${EVOLUTION_URL:-http://evolution:8080}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
+      # Secreto que autentica el webhook entrante de Evolution.
+      WHATSAPP_WEBHOOK_SECRET: ${WHATSAPP_WEBHOOK_SECRET:-}
     expose:
       - "3000"
     networks:
       - default
       - traefik
+      - estratega_data
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=traefik_net"
@@ -79,3 +88,8 @@ networks:
   traefik:
     external: true
     name: traefik_net
+  # Red EXTERNA de datos: compartida con deploy/postgres y deploy/whatsapp-stack.
+  # Permite a la app resolver `postgres:5432` y `evolution:8080`.
+  estratega_data:
+    external: true
+    name: ${DATA_NETWORK:-estratega_data}
