@@ -133,10 +133,6 @@ export async function seedDefaultPlans(input: {
   try {
     await requirePlatformAdmin(input.idToken);
     const ADMIN_BASE = ['admin_roles', 'admin_users', 'admin_settings'];
-    // Módulos declarados pero AÚN NO construidos: no se incluyen en los planes
-    // semilla todavía (evita mostrar nav a una página inexistente). Quitar de
-    // aquí cuando el módulo esté funcional.
-    const NOT_READY = ['whatsapp_automation', 'whatsapp_ai'];
     type Seed = { name: string; modules: string[]; maxUsers: number; maxRoles: number; maxCampaigns: number; maxSmsPerMonth: number; maxWhatsappPerMonth: number; prices: { monthly: number; semiannual: number; annual: number } };
     const defaults: Record<string, Seed> = {
       basico: {
@@ -163,8 +159,9 @@ export async function seedDefaultPlans(input: {
         maxWhatsappPerMonth: 0,
         prices: { monthly: 120000, semiannual: 650000, annual: 1200000 },
       },
-      // El plan tope habilita TODO y sin límites (0 = ilimitado).
-      '360': { name: '360', modules: VALID_MODULES.filter((m) => !NOT_READY.includes(m)), maxUsers: 0, maxRoles: 0, maxCampaigns: 0, maxSmsPerMonth: 0, maxWhatsappPerMonth: 0, prices: { monthly: 250000, semiannual: 1400000, annual: 2600000 } },
+      // El plan tope habilita TODO (incluida la Comunicación: SMS + WhatsApp) y
+      // sin límites (0 = ilimitado).
+      '360': { name: '360', modules: VALID_MODULES, maxUsers: 0, maxRoles: 0, maxCampaigns: 0, maxSmsPerMonth: 0, maxWhatsappPerMonth: 0, prices: { monthly: 250000, semiannual: 1400000, annual: 2600000 } },
     };
     const batch = adminDb.batch();
     for (const [id, p] of Object.entries(defaults)) {
