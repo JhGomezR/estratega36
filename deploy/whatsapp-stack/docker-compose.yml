@@ -7,10 +7,16 @@
 #
 # Evolution = solo gateway de WhatsApp; el motor de flujos vive en la app Estratega.
 # Se une a dos redes externas: `estratega_data` (Postgres) y `traefik_net` (HTTPS).
+#
+# AISLAMIENTO: proyecto Compose PROPIO (`es360-whatsapp`), separado de `es360-data`
+# (Postgres) y de la app (`es360`). Postgres NO se duplica aquí: usa el del stack
+# es360-data por la red `estratega_data`.
+name: es360-whatsapp
 
 services:
   redis:
     image: redis:7-alpine
+    container_name: es360-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
@@ -26,6 +32,7 @@ services:
   evolution:
     # Pin v2.3.7: v2.4.0+ exige activación de licencia. Verifica el tag en Docker Hub.
     image: atendai/evolution-api:v2.3.7
+    container_name: es360-evolution
     restart: unless-stopped
     depends_on:
       redis:
@@ -53,7 +60,7 @@ services:
       - traefik
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=traefik_net"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik_net}"
       - "traefik.http.routers.evolution.rule=Host(`${EVOLUTION_DOMAIN}`)"
       - "traefik.http.routers.evolution.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
       - "traefik.http.routers.evolution.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
