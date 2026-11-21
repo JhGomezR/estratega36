@@ -22,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { emptyFlow, validateFlow, type WaFlowGraph } from '@/lib/wa-flow-schema';
 import { ConnectionPanel } from '@/components/whatsapp/connection-panel';
+import { KbManager } from '@/components/whatsapp/kb-manager';
 import { saveFlowAction, loadFlowAction } from './actions';
 
 // React Flow depende del DOM → sin SSR.
@@ -154,6 +155,8 @@ export default function WhatsappFlowPage() {
       </div>
 
       <ConnectionPanel canConnect={canEdit} />
+
+      {aiEnabled && <KbManager canEdit={canEdit} />}
 
       {canEdit && (
         <div className="max-w-sm space-y-1.5">

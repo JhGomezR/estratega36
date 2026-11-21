@@ -151,11 +151,13 @@ Stack: credenciales Postgres, secreto de Evolution. `openssl rand -base64 32`; d
    WhatsApp real; `wa_session` avanza; idempotencia por `message_id`; `wa_usage` incrementa; cupo del
    plan se respeta.
 
-**Fase E — IA/RAG (nodo `ai`)**
-7. `whatsapp-kb.ts` + UI de KB: subir docs → embeddings Gemini → `wa_kb` (pgvector) con `tenant_id`.
-   `whatsapp-rag.ts`: retriever filtrado por tenant + Gemini. Nodo `ai` en el editor (solo si
-   `whatsapp_ai`). **Verify:** pregunta por WhatsApp → responde desde la KB del tenant; aislamiento
-   (tenant A no recupera KB de B); nodo `ai` oculto si el módulo no está habilitado.
+**Fase E — IA/RAG (nodo `ai`) — ✅ CONSTRUIDO**
+7. Construido: `kb-chunk.ts` (troceado puro + tests), `kb-actions.ts` (subir/listar/borrar KB, gated a
+   `whatsapp_ai`, por `ctx.tenantId`), `kb-manager.tsx` (UI: diálogo de carga + lista + borrado, visible
+   solo si `aiEnabled`). La ingesta trocea → embebe (Gemini) → `wa_kb` (pgvector) con `tenant_id` y un
+   `source`=id de carga para agrupar/borrar. `whatsapp-rag.ts` (ya en D-wiring) recupera por tenant.
+   **Verify (con stack en staging):** pregunta por WhatsApp → responde desde la KB del tenant;
+   aislamiento (tenant A no recupera KB de B); el gestor de KB se oculta si `whatsapp_ai` no está.
 
 **Fase F — Provisión por tenant, admin y cierre — ✅ CONSTRUIDO**
 8. Construido: `connect-actions.ts` (provisión idempotente: crea instancia Evolution derivada del

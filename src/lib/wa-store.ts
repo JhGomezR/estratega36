@@ -184,6 +184,46 @@ function mapFlow(r: any): StoredFlow {
   };
 }
 
+// -------- Base de conocimiento (RAG) --------
+
+export interface KbGroup {
+  groupId: string;
+  title: string;
+  chunks: number;
+  createdAt: string;
+}
+
+/**
+ * Lista los documentos de la KB del tenant AGRUPADOS por carga (cada documento
+ * se trocea en varias filas que comparten `source` = id de carga). No trae los
+ * embeddings ni el contenido completo.
+ */
+export async function listKbGroups(tenantId: string): Promise<KbGroup[]> {
+  const { rows } = await query<any>(
+    `SELECT source AS group_id, MAX(title) AS title, COUNT(*)::int AS chunks, MAX(created_at) AS created_at
+       FROM wa_kb
+      WHERE tenant_id = $1 AND source IS NOT NULL
+      GROUP BY source
+      ORDER BY MAX(created_at) DESC`,
+    [tenantId]
+  );
+  return rows.map((r) => ({
+    groupId: r.group_id,
+    title: r.title || '(sin título)',
+    chunks: Number(r.chunks) || 0,
+    createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+  }));
+}
+
+/** Borra todas las filas (fragmentos) de un documento de la KB del tenant. */
+export async function deleteKbGroup(tenantId: string, groupId: string): Promise<number> {
+  const { rowCount } = await query(
+    `DELETE FROM wa_kb WHERE tenant_id = $1 AND source = $2`,
+    [tenantId, groupId]
+  );
+  return rowCount;
+}
+
 // -------- Sesiones (estado de cada conversación) --------
 
 export interface LoadedSession {
