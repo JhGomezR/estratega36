@@ -7,8 +7,13 @@
 #
 # Variables en .env:
 #   APP_DOMAIN                        dominio publico (DNS ya apuntando al VPS)
-#   TRAEFIK_ENTRYPOINT               entrypoint https de Traefik (websecure)
-#   TRAEFIK_CERTRESOLVER             certresolver de TU Traefik (letsencrypt)
+#   TRAEFIK_NETWORK                   red EXTERNA de Traefik a la que se une la app
+#                                     y por la que enruta. DEBE ser la MISMA red del
+#                                     contenedor Traefik o da 504. Ej.: traefik_net
+#                                     (por defecto) o root_default. Default: traefik_net
+#   TRAEFIK_ENTRYPOINT               entrypoint https de Traefik (default: websecure)
+#   TRAEFIK_CERTRESOLVER             certresolver de TU Traefik (default: letsencrypt).
+#                                     Ej. en este server: mytlschallenge
 #   GEMINI_API_KEY                   (Genkit / IA)
 #   NEXT_PUBLIC_GOOGLE_MAPS_API_KEY  (mapa; se hornea en build)
 #   FIREBASE_SERVICE_ACCOUNT_KEY     (Admin SDK; JSON en una sola linea)
@@ -47,7 +52,7 @@ services:
       - estratega_data
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=traefik_net"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik_net}"
       - "traefik.http.routers.estratega360.rule=Host(`${APP_DOMAIN}`)"
       - "traefik.http.routers.estratega360.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
       - "traefik.http.routers.estratega360.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
@@ -84,10 +89,11 @@ services:
 networks:
   # Red interna del proyecto (la crea Compose sola).
   default:
-  # Red EXTERNA de Traefik (ya existe en el server).
+  # Red EXTERNA de Traefik (ya existe en el server). Su NOMBRE se toma del .env
+  # (TRAEFIK_NETWORK) para no hardcodear el de cada server. Default: traefik_net.
   traefik:
     external: true
-    name: traefik_net
+    name: ${TRAEFIK_NETWORK:-traefik_net}
   # Red EXTERNA de datos: compartida con deploy/postgres y deploy/whatsapp-stack.
   # Permite a la app resolver `postgres:5432` y `evolution:8080`.
   estratega_data:
