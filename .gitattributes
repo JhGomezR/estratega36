@@ -1,0 +1,5 @@
+# Los scripts de shell y de init de Postgres DEBEN tener fin de línea LF:
+# con CRLF, bash dentro del contenedor Linux falla ("\r": command not found).
+*.sh            text eol=lf
+*.sql           text eol=lf
+deploy/postgres/sql/* text eol=lf

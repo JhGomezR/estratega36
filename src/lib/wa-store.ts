@@ -1,12 +1,16 @@
 /**
  * Acceso a datos del módulo WhatsApp sobre Postgres (schema `whatsapp`). SOLO
- * servidor. TODO método recibe `tenantId` y filtra por él: el aislamiento
- * multi-tenant lo garantiza esta capa + los Server Actions, no reglas de BD.
+ * servidor. TODO método recibe `tenantId` y lo ejecuta con contexto de tenant
+ * (`tquery`/`withTenant`), que fija el GUC `app.tenant_id` para que las políticas
+ * RLS limiten las filas a ese tenant. Doble barrera: filtro explícito por
+ * `tenant_id` en el SQL + RLS en la base.
  *
- * Nunca interpola valores en SQL (siempre `$1,$2,...`).
+ * Las operaciones CROSS-TENANT legítimas (resolver el tenant por instancia en el
+ * webhook, vistas de plataforma) usan `pquery`/`withPlatform`, que marca el
+ * contexto de plataforma. Nunca interpola valores en SQL (siempre `$1,$2,...`).
  */
 
-import { query, withTransaction } from '@/lib/pg';
+import { tquery, pquery, withTenant } from '@/lib/pg';
 import type { WaFlowGraph } from '@/lib/wa-flow-schema';
 import type { SessionState } from '@/lib/wa-interpreter';
 
@@ -28,9 +32,12 @@ export interface StoredFlow {
 
 // -------- Config por tenant / por instancia --------
 
-/** Resuelve el tenant a partir de la instancia Evolution (lo usa el webhook). */
+/**
+ * Resuelve el tenant a partir de la instancia Evolution (lo usa el webhook).
+ * CROSS-TENANT por naturaleza (aún no conocemos el tenant) → contexto plataforma.
+ */
 export async function getConfigByInstance(instance: string): Promise<TenantWaConfig | null> {
-  const { rows } = await query<any>(
+  const { rows } = await pquery<any>(
     `SELECT tenant_id, evolution_instance, number, mode, connected
        FROM wa_tenant_config WHERE evolution_instance = $1`,
     [instance]
@@ -47,7 +54,8 @@ export async function getConfigByInstance(instance: string): Promise<TenantWaCon
 }
 
 export async function getConfig(tenantId: string): Promise<TenantWaConfig | null> {
-  const { rows } = await query<any>(
+  const { rows } = await tquery<any>(
+    tenantId,
     `SELECT tenant_id, evolution_instance, number, mode, connected
        FROM wa_tenant_config WHERE tenant_id = $1`,
     [tenantId]
@@ -71,7 +79,8 @@ export async function upsertConfig(input: {
   mode?: 'baileys' | 'cloud';
   connected?: boolean;
 }): Promise<void> {
-  await query(
+  await tquery(
+    input.tenantId,
     `INSERT INTO wa_tenant_config (tenant_id, evolution_instance, number, mode, connected, updated_at)
        VALUES ($1,$2,$3,$4,$5, now())
      ON CONFLICT (tenant_id) DO UPDATE SET
@@ -100,10 +109,11 @@ export interface AdminWaRow {
 
 /**
  * Vista CROSS-TENANT para el panel de plataforma (solo la invoca una acción que
- * ya verificó `requirePlatformPermission`). Une config + uso del mes.
+ * ya verificó `requirePlatformPermission`). Une config + uso del mes. Usa el
+ * contexto de plataforma (bypass RLS) porque agrega datos de todos los tenants.
  */
 export async function listAllConfigsWithUsage(month: string): Promise<AdminWaRow[]> {
-  const { rows } = await query<any>(
+  const { rows } = await pquery<any>(
     `SELECT c.tenant_id, c.evolution_instance, c.number, c.connected,
             COALESCE(u.wa_sent, 0) AS sent
        FROM wa_tenant_config c
@@ -123,7 +133,8 @@ export async function listAllConfigsWithUsage(month: string): Promise<AdminWaRow
 // -------- Flujos --------
 
 export async function listFlows(tenantId: string): Promise<StoredFlow[]> {
-  const { rows } = await query<any>(
+  const { rows } = await tquery<any>(
+    tenantId,
     `SELECT id, name, graph, status, updated_at FROM wa_flow
        WHERE tenant_id = $1 ORDER BY updated_at DESC`,
     [tenantId]
@@ -132,7 +143,8 @@ export async function listFlows(tenantId: string): Promise<StoredFlow[]> {
 }
 
 export async function getFlow(tenantId: string, id: string): Promise<StoredFlow | null> {
-  const { rows } = await query<any>(
+  const { rows } = await tquery<any>(
+    tenantId,
     `SELECT id, name, graph, status, updated_at FROM wa_flow WHERE tenant_id = $1 AND id = $2`,
     [tenantId, id]
   );
@@ -141,7 +153,8 @@ export async function getFlow(tenantId: string, id: string): Promise<StoredFlow 
 
 /** Flujo PUBLICADO del tenant (el que ejecuta el intérprete). */
 export async function getPublishedFlow(tenantId: string): Promise<StoredFlow | null> {
-  const { rows } = await query<any>(
+  const { rows } = await tquery<any>(
+    tenantId,
     `SELECT id, name, graph, status, updated_at FROM wa_flow
        WHERE tenant_id = $1 AND status = 'published'
        ORDER BY updated_at DESC LIMIT 1`,
@@ -159,7 +172,8 @@ export async function saveFlow(input: {
   status: 'draft' | 'published';
 }): Promise<string> {
   if (input.id) {
-    const { rows } = await query<{ id: string }>(
+    const { rows } = await tquery<{ id: string }>(
+      input.tenantId,
       `UPDATE wa_flow SET name = $3, graph = $4, status = $5, updated_at = now()
          WHERE tenant_id = $1 AND id = $2 RETURNING id`,
       [input.tenantId, input.id, input.name, JSON.stringify(input.graph), input.status]
@@ -167,7 +181,8 @@ export async function saveFlow(input: {
     if (!rows[0]) throw new Error('Flujo no encontrado para este tenant.');
     return rows[0].id;
   }
-  const { rows } = await query<{ id: string }>(
+  const { rows } = await tquery<{ id: string }>(
+    input.tenantId,
     `INSERT INTO wa_flow (tenant_id, name, graph, status) VALUES ($1,$2,$3,$4) RETURNING id`,
     [input.tenantId, input.name, JSON.stringify(input.graph), input.status]
   );
@@ -199,7 +214,8 @@ export interface KbGroup {
  * embeddings ni el contenido completo.
  */
 export async function listKbGroups(tenantId: string): Promise<KbGroup[]> {
-  const { rows } = await query<any>(
+  const { rows } = await tquery<any>(
+    tenantId,
     `SELECT source AS group_id, MAX(title) AS title, COUNT(*)::int AS chunks, MAX(created_at) AS created_at
        FROM wa_kb
       WHERE tenant_id = $1 AND source IS NOT NULL
@@ -217,7 +233,8 @@ export async function listKbGroups(tenantId: string): Promise<KbGroup[]> {
 
 /** Borra todas las filas (fragmentos) de un documento de la KB del tenant. */
 export async function deleteKbGroup(tenantId: string, groupId: string): Promise<number> {
-  const { rowCount } = await query(
+  const { rowCount } = await tquery(
+    tenantId,
     `DELETE FROM wa_kb WHERE tenant_id = $1 AND source = $2`,
     [tenantId, groupId]
   );
@@ -232,7 +249,8 @@ export interface LoadedSession {
 }
 
 export async function loadSession(tenantId: string, remoteJid: string): Promise<LoadedSession | null> {
-  const { rows } = await query<any>(
+  const { rows } = await tquery<any>(
+    tenantId,
     `SELECT flow_id, current_node, vars FROM wa_session
        WHERE tenant_id = $1 AND remote_jid = $2`,
     [tenantId, remoteJid]
@@ -251,7 +269,8 @@ export async function saveSession(
   flowId: string | null,
   state: SessionState
 ): Promise<void> {
-  await query(
+  await tquery(
+    tenantId,
     `INSERT INTO wa_session (tenant_id, remote_jid, flow_id, current_node, vars, updated_at)
        VALUES ($1,$2,$3,$4,$5, now())
      ON CONFLICT (tenant_id, remote_jid) DO UPDATE SET
@@ -265,7 +284,10 @@ export async function saveSession(
 
 /** Borra la sesión cuando el flujo terminó (empieza limpia la próxima vez). */
 export async function clearSession(tenantId: string, remoteJid: string): Promise<void> {
-  await query(`DELETE FROM wa_session WHERE tenant_id = $1 AND remote_jid = $2`, [tenantId, remoteJid]);
+  await tquery(tenantId, `DELETE FROM wa_session WHERE tenant_id = $1 AND remote_jid = $2`, [
+    tenantId,
+    remoteJid,
+  ]);
 }
 
 // -------- Mensajes (log + idempotencia) --------
@@ -281,14 +303,16 @@ export async function recordInboundOnce(
 ): Promise<boolean> {
   if (!messageId) {
     // Sin id no podemos deduplicar; lo registramos y procesamos.
-    await query(
+    await tquery(
+      tenantId,
       `INSERT INTO wa_messages (tenant_id, direction, type, message_id, payload)
          VALUES ($1,'in',NULL,NULL,$2)`,
       [tenantId, JSON.stringify(payload ?? {})]
     );
     return true;
   }
-  const { rowCount } = await query(
+  const { rowCount } = await tquery(
+    tenantId,
     `INSERT INTO wa_messages (tenant_id, direction, type, message_id, payload)
        VALUES ($1,'in',NULL,$2,$3)
      ON CONFLICT (tenant_id, message_id) WHERE message_id IS NOT NULL DO NOTHING`,
@@ -302,7 +326,8 @@ export async function recordOutbound(
   type: 'ai' | 'auto',
   text: string
 ): Promise<void> {
-  await query(
+  await tquery(
+    tenantId,
     `INSERT INTO wa_messages (tenant_id, direction, type, message_id, payload)
        VALUES ($1,'out',$2,NULL,$3)`,
     [tenantId, type, JSON.stringify({ text })]
@@ -317,7 +342,8 @@ export interface WaUsage {
 }
 
 export async function getUsage(tenantId: string, month: string): Promise<WaUsage> {
-  const { rows } = await query<any>(
+  const { rows } = await tquery<any>(
+    tenantId,
     `SELECT wa_reserved, wa_sent FROM wa_usage WHERE tenant_id = $1 AND month = $2`,
     [tenantId, month]
   );
@@ -328,13 +354,14 @@ export async function getUsage(tenantId: string, month: string): Promise<WaUsage
  * Incrementa el contador de enviados de forma atómica, respetando el cupo.
  * Semántica igual que SMS: `limit = 0` ⇒ ILIMITADO (siempre permite). Con
  * `limit > 0`, devuelve `false` sin incrementar cuando ya se alcanzó el cupo.
+ * Corre dentro de `withTenant` (una sola transacción con RLS + FOR UPDATE).
  */
 export async function incrementSentWithinQuota(
   tenantId: string,
   month: string,
   limit: number
 ): Promise<boolean> {
-  return withTransaction(async (client) => {
+  return withTenant(tenantId, async (client) => {
     await client.query(
       `INSERT INTO wa_usage (tenant_id, month) VALUES ($1,$2)
          ON CONFLICT (tenant_id, month) DO NOTHING`,

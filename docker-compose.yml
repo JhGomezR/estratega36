@@ -110,6 +110,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-estratega}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
       POSTGRES_DB: ${WA_DB_NAME:-estratega_wa}
+      # Password del rol de aplicacion no-superusuario `wa_app` (RLS). Lo usa el
+      # init 002a para crear el rol; la app se conecta como wa_app via DATABASE_URL.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?define APP_DB_PASSWORD en .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Scripts de init: corren SOLO en el primer arranque (volumen vacio).

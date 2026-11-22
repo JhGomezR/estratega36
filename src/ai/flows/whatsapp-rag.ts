@@ -14,7 +14,7 @@
 
 import { ai } from '@/ai/genkit';
 import { googleAI } from '@genkit-ai/google-genai';
-import { query } from '@/lib/pg';
+import { tquery } from '@/lib/pg';
 
 const EMBEDDER = googleAI.embedder('gemini-embedding-001');
 const EMBED_DIMS = 768; // DEBE cuadrar con la columna wa_kb.embedding vector(768).
@@ -41,7 +41,8 @@ function toVectorLiteral(v: number[]): string {
 
 /** Recupera fragmentos de la KB del tenant por similitud coseno. */
 async function retrieve(tenantId: string, questionEmbedding: number[]): Promise<string[]> {
-  const { rows } = await query<{ content: string }>(
+  const { rows } = await tquery<{ content: string }>(
+    tenantId,
     `SELECT content FROM wa_kb
        WHERE tenant_id = $1 AND embedding IS NOT NULL
        ORDER BY embedding <=> $2::vector
@@ -99,7 +100,8 @@ export async function ingestKbDocument(input: {
   source?: string | null;
 }): Promise<string> {
   const emb = await embed(input.content, 'RETRIEVAL_DOCUMENT');
-  const { rows } = await query<{ id: string }>(
+  const { rows } = await tquery<{ id: string }>(
+    input.tenantId,
     `INSERT INTO wa_kb (tenant_id, title, content, embedding, source)
        VALUES ($1,$2,$3,$4::vector,$5) RETURNING id`,
     [input.tenantId, input.title, input.content, toVectorLiteral(emb), input.source ?? null]

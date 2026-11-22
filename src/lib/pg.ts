@@ -82,3 +82,83 @@ export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>)
     client.release();
   }
 }
+
+// ---------------------------------------------------------------------------
+// Contexto multi-tenant para Row-Level Security (defensa en profundidad).
+//
+// Las políticas RLS del schema `whatsapp` limitan cada fila al tenant fijado en
+// el GUC `app.tenant_id`. Lo ponemos con `set_config(..., is_local=true)` DENTRO
+// de una transacción: así vive SOLO en esa transacción y nunca se filtra a otra
+// consulta del mismo cliente del pool. Conectada como `wa_app` (no superusuario)
+// la BD impide el cruce de tenants aunque una query olvide el `WHERE tenant_id`.
+// ---------------------------------------------------------------------------
+
+/**
+ * Ejecuta `fn` en una transacción con el tenant actual fijado (RLS activo).
+ * Úsalo para TODA operación scoped a un tenant.
+ */
+export async function withTenant<T>(
+  tenantId: string,
+  fn: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  if (!tenantId) throw new Error('withTenant: tenantId vacío (requerido para RLS).');
+  const client = await pool().connect();
+  try {
+    await client.query('BEGIN');
+    // is_local=true → el GUC solo vive en esta transacción (seguro con pool).
+    await client.query('SELECT set_config($1, $2, true)', ['app.tenant_id', tenantId]);
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Ejecuta `fn` en una transacción marcada como PLATAFORMA (app.bypass_rls='on'),
+ * que habilita operaciones cross-tenant legítimas (resolver tenant por instancia
+ * en el webhook, vistas de admin de plataforma). Usar SOLO desde rutas que ya
+ * verificaron permiso de plataforma o desde el bootstrap de confianza del server.
+ */
+export async function withPlatform<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT set_config($1, $2, true)', ['app.bypass_rls', 'on']);
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/** Consulta de una sola sentencia con contexto de TENANT (RLS activo). */
+export async function tquery<T extends QueryResultRow = QueryResultRow>(
+  tenantId: string,
+  text: string,
+  params: ReadonlyArray<unknown> = []
+): Promise<{ rows: T[]; rowCount: number }> {
+  return withTenant(tenantId, async (client) => {
+    const res = await client.query<T>(text, params as unknown[]);
+    return { rows: res.rows, rowCount: res.rowCount ?? 0 };
+  });
+}
+
+/** Consulta de una sola sentencia con contexto de PLATAFORMA (cross-tenant). */
+export async function pquery<T extends QueryResultRow = QueryResultRow>(
+  text: string,
+  params: ReadonlyArray<unknown> = []
+): Promise<{ rows: T[]; rowCount: number }> {
+  return withPlatform(async (client) => {
+    const res = await client.query<T>(text, params as unknown[]);
+    return { rows: res.rows, rowCount: res.rowCount ?? 0 };
+  });
+}
