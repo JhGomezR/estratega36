@@ -1,42 +1,24 @@
-# Servicio de datos — Postgres (pgvector)
+# deploy/postgres/sql — scripts de init de Postgres
 
-Stack **propio y aislado** del servicio de datos. Es un **docker adicional**, separado del stack de
-WhatsApp (Evolution) y de la app, para que **el dato persista independiente** del ciclo de vida de
-esos contenedores. Lo comparten ambos a través de una red externa común.
+> **Nota:** Ya NO hay un stack Compose separado aquí. Todo el despliegue es un
+> **único proyecto** (`es360`) definido en el `docker-compose.yml` de la raíz,
+> que incluye los servicios `app`, `ofelia`, `postgres`, `redis` y `evolution`.
 
-## Qué contiene
-Una sola instancia `pgvector/pgvector:pg16` con dos bases:
-- `evolution` — la usa Evolution API (stack `deploy/whatsapp-stack`). La crea `sql/000-...`.
-- `estratega_wa` — datastore del módulo WhatsApp (schema `whatsapp` + pgvector). La app se conecta
-  aquí vía `DATABASE_URL`.
+Esta carpeta solo conserva los scripts de inicialización de Postgres, que el
+compose raíz monta en el servicio `postgres`:
 
-## Puesta en marcha (STAGING primero), en ORDEN
-```bash
-# 1) Red compartida (una sola vez en el server):
-docker network create estratega_data
+    volumes:
+      - ./deploy/postgres/sql:/docker-entrypoint-initdb.d:ro
 
-# 2) Este servicio de datos PRIMERO:
-cd deploy/postgres
-cp .env.example .env
-#   genera y pega POSTGRES_PASSWORD:  openssl rand -base64 32
-docker compose up -d
+## sql/
+- `000-create-evolution-db.sql` — crea la BD `evolution` que usa Evolution API.
+- `001-init.sql` — en `estratega_wa`: extensión `vector` (pgvector), schema
+  `whatsapp` y la tabla `wa_kb` (base de conocimiento / RAG).
 
-# 3) Luego el stack de WhatsApp (Evolution + Redis), que se conecta a esta BD:
-cd ../whatsapp-stack && cp .env.example .env && docker compose up -d
-```
+Los scripts corren **solo en el primer arranque** (volumen `pgdata` vacío). Si
+cambias el SQL y necesitas re-ejecutarlo, debes recrear el volumen (borra datos).
 
-## Verificación
-```bash
-cd deploy/postgres
-docker compose exec postgres psql -U estratega -d estratega_wa -c "SELECT extname FROM pg_extension WHERE extname='vector';"
-docker compose exec postgres psql -U estratega -d estratega_wa -c "\dt whatsapp.*"
-docker compose exec postgres psql -U estratega -lqt | cut -d\| -f1   # lista BDs (evolution, estratega_wa)
-```
+## Arranque
+Desde la raíz del repo:
 
-## Notas
-- No se expone a internet (sin `ports:`); solo accesible en la red `estratega_data`.
-- Los `sql/` corren **solo en el primer arranque** (volumen `pgdata` vacío). Cambios de schema
-  posteriores van por migración manual.
-- La app (Fase D-wiring) se unirá a `estratega_data` y usará
-  `DATABASE_URL=postgresql://estratega:<pass>@postgres:5432/estratega_wa`.
-- Rollback: `docker compose down` (añade `-v` para borrar el volumen de datos — destruye la BD).
+    cd /docker/es360 && docker compose up -d

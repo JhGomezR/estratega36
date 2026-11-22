@@ -1,22 +1,33 @@
-# Estratega 360 — despliegue Docker detras de Traefik (build desde el Dockerfile del repo).
+# Estratega 360 — despliegue Docker UNIFICADO detras de Traefik.
 #
-#   docker compose up -d --force-recreate
+#   cd /docker/es360 && docker compose up -d
 #
-# Se une explicitamente a la red externa de Traefik: traefik_net
-# Backend de datos: Firebase (Firestore/Auth) en la nube -> sin contenedor de BD.
+# UN SOLO proyecto Compose (`es360`) con TODOS los contenedores:
+#   · app        -> Next.js (build desde el Dockerfile del repo)
+#   · ofelia     -> scheduler de crons (job-exec dentro de `app`)
+#   · postgres   -> pgvector/pgvector:pg16 (datos del modulo WhatsApp + BD de Evolution)
+#   · redis      -> cache de Evolution
+#   · evolution  -> gateway de WhatsApp (Evolution API)
 #
-# Variables en .env:
-#   APP_DOMAIN                        dominio publico (DNS ya apuntando al VPS)
-#   TRAEFIK_NETWORK                   red EXTERNA de Traefik a la que se une la app
-#                                     y por la que enruta. DEBE ser la MISMA red del
-#                                     contenedor Traefik o da 504. Ej.: traefik_net
-#                                     (por defecto) o root_default. Default: traefik_net
-#   TRAEFIK_ENTRYPOINT               entrypoint https de Traefik (default: websecure)
-#   TRAEFIK_CERTRESOLVER             certresolver de TU Traefik (default: letsencrypt).
-#                                     Ej. en este server: mytlschallenge
-#   GEMINI_API_KEY                   (Genkit / IA)
-#   NEXT_PUBLIC_GOOGLE_MAPS_API_KEY  (mapa; se hornea en build)
-#   FIREBASE_SERVICE_ACCOUNT_KEY     (Admin SDK; JSON en una sola linea)
+# Se comunican por la red interna `default` resolviendo por nombre de servicio
+# (postgres:5432, evolution:8080, redis:6379). Solo `app` y `evolution` se exponen
+# por Traefik (red externa). Postgres y Redis NO exponen puertos: no chocan con
+# ninguna otra instancia del host (p.ej. postgresql-ctu2 en 32768).
+#
+# PERSISTENCIA: los datos viven en volumenes nombrados (pgdata, redisdata). Un
+# `build`/`up`/`down` NO los borra; SOLO `docker compose down -v` los eliminaria.
+# Por eso: nunca uses `-v` en este stack salvo que quieras borrar la BD.
+#
+# Variables en .env (un unico archivo para todo el stack):
+#   APP_DOMAIN / EVOLUTION_DOMAIN     dominios publicos (DNS apuntando al VPS)
+#   TRAEFIK_NETWORK                   red EXTERNA de Traefik (ej. root_default)
+#   TRAEFIK_ENTRYPOINT / _CERTRESOLVER  entrypoint y certresolver de TU Traefik
+#   POSTGRES_USER / POSTGRES_PASSWORD / WA_DB_NAME   credenciales de Postgres
+#   DATABASE_URL                      postgresql://...@postgres:5432/estratega_wa
+#   EVOLUTION_URL                     http://evolution:8080  (interno)
+#   EVOLUTION_API_KEY / WHATSAPP_WEBHOOK_SECRET / MESSAGING_ENC_KEY / CRON_SECRET
+#   GEMINI_API_KEY / NEXT_PUBLIC_GOOGLE_MAPS_API_KEY / FIREBASE_SERVICE_ACCOUNT_KEY
+name: es360
 
 services:
   app:
@@ -25,7 +36,11 @@ services:
       args:
         NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
     image: estratega360:latest
+    container_name: es360-app
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: "3000"
@@ -33,13 +48,13 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       FIREBASE_SERVICE_ACCOUNT_KEY: ${FIREBASE_SERVICE_ACCOUNT_KEY:-}
       NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
-      # Secretos de runtime (server-side, NO NEXT_PUBLIC → no requieren rebuild).
+      # Secretos de runtime (server-side, NO NEXT_PUBLIC -> no requieren rebuild).
       MESSAGING_ENC_KEY: ${MESSAGING_ENC_KEY:-}
       CRON_SECRET: ${CRON_SECRET:-}
-      # --- Módulo WhatsApp: Postgres compartido + Evolution, por la red estratega_data ---
-      # DATABASE_URL apunta a la BD del módulo (estratega_wa) en el stack deploy/postgres.
+      # --- Modulo WhatsApp: Postgres + Evolution por la red interna `default` ---
+      # DATABASE_URL apunta a la BD del modulo (estratega_wa) en el servicio postgres.
       DATABASE_URL: ${DATABASE_URL:-}
-      # Evolution por red INTERNA (no el dominio público).
+      # Evolution por red INTERNA (no el dominio publico).
       EVOLUTION_URL: ${EVOLUTION_URL:-http://evolution:8080}
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-}
       # Secreto que autentica el webhook entrante de Evolution.
@@ -49,7 +64,6 @@ services:
     networks:
       - default
       - traefik
-      - estratega_data
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik_net}"
@@ -57,9 +71,8 @@ services:
       - "traefik.http.routers.estratega360.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
       - "traefik.http.routers.estratega360.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
       - "traefik.http.services.estratega360.loadbalancer.server.port=3000"
-      # --- Ofelia: dispara los crons DENTRO de este contenedor (alpine → wget). ---
-      # El secreto se expande DENTRO de `app` (que ya tiene CRON_SECRET en su env):
-      # `$$CRON_SECRET` evita la interpolación de compose → el valor real NUNCA
+      # --- Ofelia: dispara los crons DENTRO de este contenedor (alpine -> wget). ---
+      # `$$CRON_SECRET` evita la interpolacion de compose -> el valor real NUNCA
       # queda en los labels ni en `docker inspect`, solo el literal "$CRON_SECRET".
       - "ofelia.enabled=true"
       - "ofelia.job-exec.sms-reconcile.schedule=@every 5m"
@@ -74,9 +87,10 @@ services:
       start_period: 40s
 
   # Scheduler de crons. Lee los labels "ofelia.*" del contenedor `app` y ejecuta
-  # los comandos DENTRO de él (job-exec). Monta el socket de Docker en SOLO LECTURA.
+  # los comandos DENTRO de el (job-exec). Monta el socket de Docker en SOLO LECTURA.
   ofelia:
     image: mcuadros/ofelia:latest
+    container_name: es360-ofelia
     depends_on:
       - app
     command: daemon --docker
@@ -86,16 +100,92 @@ services:
     networks:
       - default
 
+  # Postgres con pgvector. DOS bases: `estratega_wa` (modulo WhatsApp, schema
+  # whatsapp + pgvector) y `evolution` (la crea sql/000-...). NO expone puertos.
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: es360-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-estratega}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${WA_DB_NAME:-estratega_wa}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Scripts de init: corren SOLO en el primer arranque (volumen vacio).
+      - ./deploy/postgres/sql:/docker-entrypoint-initdb.d:ro
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-estratega} -d ${WA_DB_NAME:-estratega_wa}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Cache de Evolution.
+  redis:
+    image: redis:7-alpine
+    container_name: es360-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Gateway de WhatsApp. Persiste en la BD `evolution` del mismo Postgres.
+  evolution:
+    # Pin v2.3.7: v2.4.0+ exige activacion de licencia. Verifica el tag en Docker Hub.
+    image: atendai/evolution-api:v2.3.7
+    container_name: es360-evolution
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVER_URL: https://${EVOLUTION_DOMAIN}
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?define EVOLUTION_API_KEY en .env}
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://${POSTGRES_USER:-estratega}:${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en .env}@postgres:5432/evolution?schema=public
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "true"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://redis:6379/0
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_LOCAL_ENABLED: "false"
+    networks:
+      - default
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik_net}"
+      - "traefik.http.routers.evolution.rule=Host(`${EVOLUTION_DOMAIN}`)"
+      - "traefik.http.routers.evolution.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.evolution.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.services.evolution.loadbalancer.server.port=8080"
+
+volumes:
+  # Datos de Postgres y Redis: sobreviven a recrear/rebuild de los contenedores.
+  pgdata:
+  redisdata:
+
 networks:
-  # Red interna del proyecto (la crea Compose sola).
+  # Red interna del proyecto (la crea Compose sola). Todos los servicios se
+  # resuelven por nombre aqui: postgres, evolution, redis.
   default:
   # Red EXTERNA de Traefik (ya existe en el server). Su NOMBRE se toma del .env
   # (TRAEFIK_NETWORK) para no hardcodear el de cada server. Default: traefik_net.
   traefik:
     external: true
     name: ${TRAEFIK_NETWORK:-traefik_net}
-  # Red EXTERNA de datos: compartida con deploy/postgres y deploy/whatsapp-stack.
-  # Permite a la app resolver `postgres:5432` y `evolution:8080`.
-  estratega_data:
-    external: true
-    name: ${DATA_NETWORK:-estratega_data}

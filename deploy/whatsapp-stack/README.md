@@ -1,36 +1,20 @@
-# Stack WhatsApp — Evolution API + Redis
+# deploy/whatsapp-stack — SUPERSEDED
 
-Stack del gateway de WhatsApp. **Postgres NO vive aquí**: es un servicio aparte en
-[`deploy/postgres`](../postgres/README.md), compartido por la red externa `estratega_data`.
+> El stack separado de WhatsApp (Evolution + Redis) ya **no existe como proyecto
+> aparte**. Esos servicios se unificaron en el `docker-compose.yml` de la raíz,
+> dentro del único proyecto Compose `es360`.
 
-## Piezas
-- **evolution** — gateway de WhatsApp (Evolution API v2.3.7). Solo gateway: el motor de flujos vive en
-  la app Estratega (editor React Flow + intérprete propio). Persiste en el Postgres compartido.
-- **redis** — caché de Evolution (local a este stack).
+Ya no hay `docker-compose.yml` ni `.env` aquí. Toda la configuración (incluido
+`EVOLUTION_DOMAIN`, `EVOLUTION_API_KEY`, credenciales de Postgres, etc.) vive en
+el **`.env` único** de la raíz del repo.
 
-## Puesta en marcha (STAGING), en ORDEN
-```bash
-# 0) El servicio de datos debe estar arriba primero (ver deploy/postgres/README.md):
-#    docker network create estratega_data   # una sola vez
-#    cd deploy/postgres && docker compose up -d
+## Arranque
+Desde la raíz del repo:
 
-# 1) Este stack:
-cd deploy/whatsapp-stack
-cp .env.example .env
-#   POSTGRES_USER/PASSWORD = los MISMOS del stack postgres
-#   EVOLUTION_API_KEY: openssl rand -base64 32
-docker compose up -d
-```
+    cd /docker/es360 && docker compose up -d
 
-## Verificación
-```bash
-docker compose ps                        # evolution + redis arriba
-curl -s https://$EVOLUTION_DOMAIN/ | head # Evolution responde
-```
-
-## Notas
-- Evolution se conecta a `postgres:5432/evolution` resolviéndolo por la red `estratega_data`.
-- No hay `depends_on` cruzado con Postgres (está en otro stack): Evolution reintenta la conexión al
-  arrancar, por eso basta con levantar el stack postgres primero.
-- Verifica el tag `atendai/evolution-api:v2.3.7` en Docker Hub antes de desplegar.
-- Rollback: `docker compose down` (no borra datos: viven en el stack postgres).
+Servicios de WhatsApp dentro del stack `es360`:
+- `evolution` — gateway de WhatsApp (Evolution API v2.3.7), enrutado por Traefik
+  en `https://${EVOLUTION_DOMAIN}`.
+- `redis` — caché de Evolution (sin puertos expuestos).
+- `postgres` — BD `evolution` compartida (sin puertos expuestos).
