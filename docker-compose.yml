@@ -140,8 +140,10 @@ services:
 
   # Gateway de WhatsApp. Persiste en la BD `evolution` del mismo Postgres.
   evolution:
+    # Imagen oficial ACTUAL: el repo se movio de `atendai` -> `evoapicloud`
+    # (atendai/evolution-api fue retirado de Docker Hub -> "pull access denied").
     # Pin v2.3.7: v2.4.0+ exige activacion de licencia. Verifica el tag en Docker Hub.
-    image: atendai/evolution-api:v2.3.7
+    image: evoapicloud/evolution-api:v2.3.7
     container_name: es360-evolution
     restart: unless-stopped
     depends_on:
