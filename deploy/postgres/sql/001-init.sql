@@ -3,9 +3,12 @@
 -- Multi-tenant: TODA tabla lleva tenant_id y TODA query debe filtrar por él
 -- (el aislamiento lo garantizan los Server Actions de la app, no reglas de BD).
 
-CREATE EXTENSION IF NOT EXISTS vector;      -- pgvector (RAG)
+CREATE EXTENSION IF NOT EXISTS vector;      -- pgvector (RAG) -> se instala en `public`
 CREATE SCHEMA IF NOT EXISTS whatsapp;
-SET search_path TO whatsapp;
+-- IMPORTANTE: incluir `public` en el search_path. El tipo `vector` vive en public;
+-- sin él, crear wa_kb (embedding vector(768)) falla con "type vector does not exist"
+-- y, por ON_ERROR_STOP, aborta el resto del init (wa_messages, wa_usage).
+SET search_path TO whatsapp, public;
 
 -- Flujo que arma el tenant en el editor React Flow (grafo serializado).
 CREATE TABLE IF NOT EXISTS wa_flow (
