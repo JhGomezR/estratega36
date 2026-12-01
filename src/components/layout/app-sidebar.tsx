@@ -163,6 +163,9 @@ function SidebarSection({ section }: { section: NavSection }) {
 
   // Módulo permitido por el plan del tenant (null = todos).
   const moduleOk = (module?: string) => !module || allowed === null || allowed.has(module)
+  // Visible si el plan incluye CUALQUIERA de estos módulos (OR). Sin lista: ok.
+  const anyModuleOk = (mods?: string[]) =>
+    !mods || mods.length === 0 || allowed === null || mods.some((m) => allowed.has(m))
 
   if (section.permission && !hasPermission(section.permission)) return null
   if (!moduleOk(section.module)) return null
@@ -172,11 +175,16 @@ function SidebarSection({ section }: { section: NavSection }) {
       if (isNavGroup(item)) {
         if (!moduleOk(item.module)) return null
         const children = item.children.filter(
-          (child) => (!child.permission || hasPermission(child.permission)) && moduleOk(child.module)
+          (child) =>
+            (!child.permission || hasPermission(child.permission)) &&
+            moduleOk(child.module) &&
+            anyModuleOk(child.anyModules)
         )
         return children.length > 0 ? { item, children } : null
       }
-      return (!item.permission || hasPermission(item.permission)) && moduleOk(item.module)
+      return (!item.permission || hasPermission(item.permission)) &&
+        moduleOk(item.module) &&
+        anyModuleOk(item.anyModules)
         ? { item, children: [] as NavLeaf[] }
         : null
     })

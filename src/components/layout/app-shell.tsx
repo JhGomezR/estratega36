@@ -87,8 +87,10 @@ export function AppShell({
       return // todos los módulos permitidos
     }
     const mod = moduleForPath(pathname)
-    if (mod && !allowedModules.has(mod)) {
-      setBlockedModule(mod)
+    // `mod` puede ser un módulo o una lista (acceso si el plan tiene CUALQUIERA).
+    const mods = Array.isArray(mod) ? mod : mod ? [mod] : []
+    if (mods.length > 0 && !mods.some((m) => allowedModules.has(m))) {
+      setBlockedModule(mods[0])
     } else {
       lastAllowedPath.current = pathname
     }

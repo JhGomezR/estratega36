@@ -25,7 +25,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { formatDateTime } from '@/lib/tz';
-import { listKbAction, addKbAction, deleteKbAction } from '@/app/messaging/whatsapp/kb-actions';
+import { listKbAction, addKbAction, deleteKbAction } from '@/app/whatsapp/kb-actions';
 import type { KbGroup } from '@/lib/wa-store';
 
 export function KbManager({ canEdit }: { canEdit: boolean }) {

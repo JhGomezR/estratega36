@@ -15,7 +15,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { getWhatsappStatus, connectWhatsapp, type WhatsappStatus } from '@/app/messaging/whatsapp/connect-actions';
+import { getWhatsappStatus, connectWhatsapp, type WhatsappStatus } from '@/app/whatsapp/connect-actions';
 
 export function ConnectionPanel({ canConnect }: { canConnect: boolean }) {
   const auth = useAuth();

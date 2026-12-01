@@ -20,7 +20,6 @@ import {
   Target,
   UserCog,
   Users,
-  Workflow,
 } from "lucide-react"
 
 /**
@@ -38,6 +37,8 @@ export type NavLeaf = {
   permission?: string
   /** Módulo del plan requerido. Sin valor: no depende del plan. */
   module?: string
+  /** Visible/accesible si el plan incluye CUALQUIERA de estos módulos (OR). */
+  anyModules?: string[]
 }
 
 export type NavItem = NavLeaf | {
@@ -143,18 +144,14 @@ export const NAV_SECTIONS: NavSection[] = [
         module: "messaging_sms",
       },
       {
-        href: "/messaging/whatsapp",
-        label: "WhatsApp Automatizado",
-        icon: Workflow,
-        permission: "whatsapp:read",
-        module: "whatsapp_automation",
-      },
-      {
-        href: "/messaging/whatsapp",
-        label: "WhatsApp IA",
+        // Un solo ítem: la página sirve flujo (automatización) y, si el plan
+        // incluye IA, el panel de KB/RAG. Ruta propia (NO bajo /messaging) para
+        // que no cuelgue de SMS ni se resalten juntos.
+        href: "/whatsapp",
+        label: "WhatsApp",
         icon: Bot,
         permission: "whatsapp:read",
-        module: "whatsapp_ai",
+        anyModules: ["whatsapp_automation", "whatsapp_ai"],
       },
     ],
   },
@@ -229,16 +226,16 @@ export const NAV_SECTIONS: NavSection[] = [
  * p. ej. el Dashboard). Se usa para bloquear el acceso directo por URL a un
  * módulo no incluido en el plan del tenant.
  */
-export function moduleForPath(pathname: string): string | undefined {
+export function moduleForPath(pathname: string): string | string[] | undefined {
   const matches = (href: string) => pathname === href || pathname.startsWith(href + "/")
   for (const section of NAV_SECTIONS) {
     for (const item of section.items) {
       if (isNavGroup(item)) {
         for (const child of item.children) {
-          if (matches(child.href)) return child.module ?? item.module ?? section.module
+          if (matches(child.href)) return child.anyModules ?? child.module ?? item.module ?? section.module
         }
       } else if (matches(item.href)) {
-        return item.module ?? section.module
+        return item.anyModules ?? item.module ?? section.module
       }
     }
   }
