@@ -153,10 +153,12 @@ export async function seedDemoData(db: Firestore, opts: SeedOptions = {}): Promi
   // 5) Votantes con geolocalización (para el Mapa de Votantes).
   for (let i = 1; i <= VOTERS; i++) {
     const city = pick(CITIES);
+    const hasEmail = rnd() > 0.6;
     put('voters', `demo-voter-${pad(i)}`, {
       firstName: pick(FIRST), lastName: `${pick(LAST)} ${pick(LAST)}`,
       age: int(18, 78), idType: 'cedula_ciudadania', idNumber: String(int(10000000, 1200000000)),
-      email: rnd() > 0.6 ? `votante${i}@demo.local` : undefined,
+      // Firestore rechaza `undefined`: solo incluimos email cuando existe.
+      ...(hasEmail ? { email: `votante${i}@demo.local` } : {}),
       phone: `3${int(10, 20)}${int(1000000, 9999999)}`,
       countryId: COUNTRY.id, departmentId: city.dept, cityId: city.id,
       vereda: pick(VEREDAS), address: `Cra ${int(1, 120)} # ${int(1, 90)}-${int(1, 99)}`,

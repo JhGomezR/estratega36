@@ -259,9 +259,11 @@ export default function TenantsPage() {
                       <Button variant="ghost" size="icon" title="Cambiar plan" onClick={() => openPlan(t)}>
                         <Package className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="icon" title="Sembrar datos demo" onClick={() => openSeed(t)} disabled={t.status !== 'active'}>
-                        <Sprout className="h-4 w-4" />
-                      </Button>
+                      {isDemoTenant(t) && (
+                        <Button variant="ghost" size="icon" title="Sembrar datos demo" onClick={() => openSeed(t)} disabled={t.status !== 'active'}>
+                          <Sprout className="h-4 w-4" />
+                        </Button>
+                      )}
                       <Button variant="ghost" size="icon" title="Branding" onClick={() => setBrandingTenant(t)}>
                         <Palette className="h-4 w-4" />
                       </Button>

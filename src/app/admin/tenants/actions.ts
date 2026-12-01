@@ -306,6 +306,10 @@ export async function seedDemoTenant(input: {
 }): Promise<{ success: boolean; summary?: string; error?: string }> {
   try {
     const caller = await requirePlatformAdmin(input.idToken);
+    // Solo tenants DEMO: evita contaminar un cliente real con datos ficticios.
+    if (!input.tenantId.toLowerCase().includes('demo')) {
+      return { success: false, error: 'Solo se pueden sembrar datos demo en tenants cuyo id contenga "demo".' };
+    }
     const snap = await adminDb.collection('tenants').doc(input.tenantId).get();
     if (!snap.exists) return { success: false, error: 'El tenant no existe.' };
     const data = snap.data() as { databaseId?: string; status?: string } | undefined;
@@ -315,8 +319,7 @@ export async function seedDemoTenant(input: {
     if (data.status !== 'active') {
       return { success: false, error: 'El tenant debe estar activo para sembrar datos.' };
     }
-    // Seguro anti-accidente: WIPE solo en tenants demo.
-    const wipe = !!input.wipe && input.tenantId.toLowerCase().includes('demo');
+    const wipe = !!input.wipe;
     const db = getTenantDb(data.databaseId);
     const res = await seedDemoData(db, { voters: input.voters, wipe });
     await logPlatformAudit(caller, 'tenant:seed_demo', { tenantId: input.tenantId, wipe, summary: res.summary });
