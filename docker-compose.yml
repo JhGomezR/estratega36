@@ -45,6 +45,11 @@ services:
       NODE_ENV: production
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
+      # Dominio publico de la app: lo usa el Server Action de WhatsApp para armar
+      # la URL del webhook de Evolution (https://$APP_DOMAIN/api/whatsapp/webhook).
+      # Es el MISMO valor que enruta Traefik (Host). Sin esto: "APP_DOMAIN no
+      # esta configurado" al conectar un numero.
+      APP_DOMAIN: ${APP_DOMAIN:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       FIREBASE_SERVICE_ACCOUNT_KEY: ${FIREBASE_SERVICE_ACCOUNT_KEY:-}
       NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
