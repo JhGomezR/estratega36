@@ -1,68 +1,25 @@
 /**
- * Seed de datos FICTICIOS para un tenant DEMO (presentación a clientes).
+ * Generación de DATOS FICTICIOS para un tenant demo. Lógica pura de servidor:
+ * recibe un cliente Admin Firestore (la base del tenant) y lo llena con datos de
+ * ejemplo colombianos. La invoca el Server Action `seedDemoTenant` (admin).
  *
- * NO aprovisiona el tenant: eso se hace antes desde el admin (crea la base
- * dedicada `tenant-{id}`, el usuario admin y las reglas). Este script SOLO llena
- * la base de negocio del tenant con datos de ejemplo (campañas, votantes con
- * geolocalización, equipo, tareas, llamadas, formularios, SMS, escucha social,
- * estrategias IA).
- *
- * Idempotente: usa IDs deterministas (prefijo `demo-`), así re-ejecutar
- * SOBRESCRIBE en vez de duplicar. `--wipe` borra antes los datos de negocio del
- * demo (no toca el rol/usuario admin ni las listas base).
- *
- * Uso (PowerShell / bash), con el service account POR RUTA:
- *   GOOGLE_APPLICATION_CREDENTIALS="D:/Estratega 360/Clave/service-account.json" \
- *     npx tsx scripts/seed-demo-tenant.ts --tenant <tenantId> [--voters 200] [--wipe]
- *
- * Alternativa: FIREBASE_SERVICE_ACCOUNT_KEY='{...json en una linea...}'.
+ * Idempotente: IDs deterministas (prefijo `demo-`) → re-ejecutar sobrescribe.
+ * `wipe` borra antes las colecciones de negocio (no toca rol/usuario admin ni
+ * las listas base). El guard "solo tenants demo" vive en el Server Action.
  */
 
-import * as admin from 'firebase-admin';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
-
-// ----------------------------- args -----------------------------
-function getArg(name: string): string | undefined {
-  const i = process.argv.indexOf(`--${name}`);
-  return i >= 0 ? process.argv[i + 1] : undefined;
-}
-const hasFlag = (name: string) => process.argv.includes(`--${name}`);
-
-const tenantId = getArg('tenant');
-const VOTERS = Math.max(1, Number(getArg('voters') ?? 200));
-const WIPE = hasFlag('wipe');
-
-if (!tenantId) {
-  console.error('Falta --tenant <tenantId>. Aprovisiona primero el tenant en el admin.');
-  process.exit(1);
-}
-
-// ------------------------- init admin SDK ------------------------
-if (!admin.apps.length) {
-  const saKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-  if (saKey) {
-    const parsed = JSON.parse(saKey);
-    admin.initializeApp({ credential: admin.credential.cert(parsed), projectId: parsed.project_id });
-  } else {
-    // Usa GOOGLE_APPLICATION_CREDENTIALS (ruta al service-account.json).
-    admin.initializeApp();
-  }
-}
-const controlPlane = admin.firestore(); // base (default)
+import type { Firestore, DocumentReference } from 'firebase-admin/firestore';
 
 // --------------------- RNG determinista --------------------------
-let _seed = 987654321;
-const rnd = () => {
-  _seed = (_seed * 1103515245 + 12345) & 0x7fffffff;
-  return _seed / 0x7fffffff;
-};
-const pick = <T>(arr: T[]): T => arr[Math.floor(rnd() * arr.length)];
-const int = (min: number, max: number) => Math.floor(min + rnd() * (max - min + 1));
-const pad = (n: number, w = 4) => String(n).padStart(w, '0');
-const isoDaysFromNow = (days: number) => new Date(Date.now() + days * 86400000).toISOString();
+function makeRng(seedInit = 987654321) {
+  let s = seedInit;
+  return () => {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    return s / 0x7fffffff;
+  };
+}
 
-// --------------------- catálogos (Colombia) ----------------------
-const COUNTRY = { id: 'co', name: 'Colombia', currency: 'COP', language: 'es', status: 'activo' as const };
+const COUNTRY = { id: 'co', name: 'Colombia', currency: 'COP', language: 'es' };
 const DEPARTMENTS = [
   { id: 'cundinamarca', name: 'Cundinamarca' },
   { id: 'antioquia', name: 'Antioquia' },
@@ -79,12 +36,13 @@ const CITIES = [
 ];
 const SECTORS = ['Norte', 'Sur', 'Oriente', 'Occidente', 'Centro'];
 const VEREDAS = ['El Rosal', 'La Esperanza', 'San José', 'Villa Nueva', 'El Progreso', 'Las Acacias'];
-
 const FIRST = ['María', 'José', 'Luis', 'Ana', 'Carlos', 'Laura', 'Andrés', 'Diana', 'Jorge', 'Paola', 'Felipe', 'Sandra', 'Camilo', 'Luz', 'Óscar', 'Yuli', 'Diego', 'Nubia', 'Juan', 'Marcela'];
 const LAST = ['García', 'Rodríguez', 'Martínez', 'López', 'González', 'Hernández', 'Ramírez', 'Torres', 'Díaz', 'Vargas', 'Castro', 'Rojas', 'Moreno', 'Gómez', 'Muñoz', 'Suárez', 'Ortiz', 'Patiño', 'Cardona', 'Mejía'];
 
-// ------------------------- helpers IO ----------------------------
-type Op = { ref: admin.firestore.DocumentReference; data: any };
+const BUSINESS_COLLECTIONS = ['campaigns', 'voters', 'tasks', 'calls', 'forms', 'smsMessages', 'keywords', 'socialMentions', 'generatedStrategies', 'countries', 'departments', 'cities'];
+
+type Op = { ref: DocumentReference; data: any };
+
 async function commitAll(db: Firestore, ops: Op[]) {
   for (let i = 0; i < ops.length; i += 400) {
     const batch = db.batch();
@@ -92,7 +50,8 @@ async function commitAll(db: Firestore, ops: Op[]) {
     await batch.commit();
   }
 }
-async function wipeCollection(db: Firestore, name: string) {
+
+async function wipeCollection(db: Firestore, name: string): Promise<number> {
   const snap = await db.collection(name).get();
   for (let i = 0; i < snap.docs.length; i += 400) {
     const batch = db.batch();
@@ -102,31 +61,29 @@ async function wipeCollection(db: Firestore, name: string) {
   return snap.size;
 }
 
-// ------------------------------ main -----------------------------
-async function main() {
-  const tsnap = await controlPlane.collection('tenants').doc(tenantId!).get();
-  if (!tsnap.exists) {
-    throw new Error(`El tenant "${tenantId}" no existe en (default)/tenants. Aprovisiónalo primero en el admin (plan con TODOS los módulos).`);
-  }
-  const t = tsnap.data() as { databaseId?: string; displayName?: string; status?: string };
-  if (!t.databaseId || t.databaseId === '(default)') {
-    throw new Error(`El tenant "${tenantId}" no tiene databaseId válido (¿aprovisionamiento incompleto?).`);
-  }
-  const db = getFirestore(admin.app(), t.databaseId);
-  console.log(`Tenant: ${t.displayName ?? tenantId}  ·  base: ${t.databaseId}  ·  estado: ${t.status}`);
+export interface SeedOptions {
+  /** Número de votantes a generar (con geolocalización). */
+  voters?: number;
+  /** Borra las colecciones de negocio antes de sembrar. */
+  wipe?: boolean;
+}
 
-  const BUSINESS = ['campaigns', 'voters', 'tasks', 'calls', 'forms', 'smsMessages', 'keywords', 'socialMentions', 'generatedStrategies', 'countries', 'departments', 'cities'];
-  if (WIPE) {
-    // Seguro anti-accidente: no vaciar un tenant que no sea demo sin --force.
-    if (!tenantId!.toLowerCase().includes('demo') && !hasFlag('force')) {
-      throw new Error(`--wipe sobre "${tenantId}" (no parece un tenant demo) requiere --force. Abortado por seguridad.`);
-    }
-    console.log('Borrando datos de negocio previos (--wipe)…');
-    for (const c of BUSINESS) {
-      const n = await wipeCollection(db, c);
-      if (n) console.log(`  · ${c}: ${n} borrados`);
-    }
-    // Usuarios/roles demo (NO el admin ni sus listas base).
+export interface SeedResult {
+  summary: string;
+  counts: Record<string, number>;
+}
+
+/** Siembra datos demo en la base `db` (la del tenant). SOLO servidor. */
+export async function seedDemoData(db: Firestore, opts: SeedOptions = {}): Promise<SeedResult> {
+  const VOTERS = Math.max(1, Math.min(2000, Math.floor(opts.voters ?? 200)));
+  const rnd = makeRng();
+  const pick = <T>(arr: T[]): T => arr[Math.floor(rnd() * arr.length)];
+  const int = (min: number, max: number) => Math.floor(min + rnd() * (max - min + 1));
+  const pad = (n: number, w = 4) => String(n).padStart(w, '0');
+  const isoDaysFromNow = (days: number) => new Date(Date.now() + days * 86400000).toISOString();
+
+  if (opts.wipe) {
+    for (const c of BUSINESS_COLLECTIONS) await wipeCollection(db, c);
     const us = await db.collection('users').get();
     const rs = await db.collection('roles').get();
     const del = [...us.docs, ...rs.docs].filter((d) => d.id.startsWith('demo-'));
@@ -155,12 +112,13 @@ async function main() {
     permissions: ['voter:read', 'voter:create', 'voter:update', 'call:read', 'call:create'],
   });
 
-  // 3) Equipo (usuarios demo). 2 coordinadores + 6 promotores.
+  // 3) Equipo (usuarios demo): 2 coordinadores + 6 promotores.
   const promoterIds: string[] = [];
   const allUserIds: string[] = [];
   const makeUser = (n: number, roleId: 'demo-coordinador' | 'demo-promotor', cityId: string) => {
     const id = `demo-user-${pad(n, 2)}`;
-    const firstName = pick(FIRST), lastName = `${pick(LAST)} ${pick(LAST)}`;
+    const firstName = pick(FIRST);
+    const lastName = `${pick(LAST)} ${pick(LAST)}`;
     put('users', id, {
       firstName, lastName,
       idType: 'cedula_ciudadania', idNumber: String(int(10000000, 99999999)),
@@ -171,7 +129,6 @@ async function main() {
     });
     allUserIds.push(id);
     if (roleId === 'demo-promotor') promoterIds.push(id);
-    return id;
   };
   makeUser(1, 'demo-coordinador', 'bogota');
   makeUser(2, 'demo-coordinador', 'medellin');
@@ -193,11 +150,10 @@ async function main() {
   }
   const campaignIds = CAMPAIGNS.map((c) => c.id);
 
-  // 5) Votantes (con geolocalización para el Mapa de Votantes).
+  // 5) Votantes con geolocalización (para el Mapa de Votantes).
   for (let i = 1; i <= VOTERS; i++) {
     const city = pick(CITIES);
-    const id = `demo-voter-${pad(i)}`;
-    put('voters', id, {
+    put('voters', `demo-voter-${pad(i)}`, {
       firstName: pick(FIRST), lastName: `${pick(LAST)} ${pick(LAST)}`,
       age: int(18, 78), idType: 'cedula_ciudadania', idNumber: String(int(10000000, 1200000000)),
       email: rnd() > 0.6 ? `votante${i}@demo.local` : undefined,
@@ -206,7 +162,6 @@ async function main() {
       vereda: pick(VEREDAS), address: `Cra ${int(1, 120)} # ${int(1, 90)}-${int(1, 99)}`,
       promoterId: pick(promoterIds), campaignId: pick(campaignIds),
       registrationDate: isoDaysFromNow(-int(1, 110)),
-      // Dispersión alrededor del centro de la ciudad (~±0.05°).
       latitude: +(city.lat + (rnd() - 0.5) * 0.1).toFixed(6),
       longitude: +(city.lng + (rnd() - 0.5) * 0.1).toFixed(6),
       sector: pick(SECTORS), status: rnd() > 0.1 ? 'activo' : 'inactivo',
@@ -214,14 +169,14 @@ async function main() {
   }
 
   // 6) Tareas.
-  const TASK_STATUS = ['pendiente', 'en_curso', 'finalizada', 'archivada'] as const;
-  const TASK_PRIO = ['normal', 'alta', 'urgente'] as const;
+  const TASK_STATUS = ['pendiente', 'en_curso', 'finalizada', 'archivada'];
+  const TASK_PRIO = ['normal', 'alta', 'urgente'];
   for (let i = 1; i <= 30; i++) {
     put('tasks', `demo-task-${pad(i)}`, {
-      title: pick(['Puerta a puerta', 'Reunión con líderes', 'Volanteo', 'Llamadas de confirmación', 'Capacitación de testigos', 'Logística evento']) + ` — ${pick(SECTORS)}`,
+      title: `${pick(['Puerta a puerta', 'Reunión con líderes', 'Volanteo', 'Llamadas de confirmación', 'Capacitación de testigos', 'Logística evento'])} — ${pick(SECTORS)}`,
       description: 'Actividad de campaña (demo).',
       assignedToId: pick(allUserIds), startDate: isoDaysFromNow(-int(0, 20)), dueDate: isoDaysFromNow(int(1, 25)),
-      status: pick([...TASK_STATUS]), priority: pick([...TASK_PRIO]),
+      status: pick(TASK_STATUS), priority: pick(TASK_PRIO),
     });
   }
 
@@ -236,7 +191,7 @@ async function main() {
     });
   }
 
-  // 8) Formularios.
+  // 8) Formulario.
   put('forms', 'demo-form-registro', {
     name: 'Registro de simpatizante', description: 'Captura rápida en territorio (demo).', targetEntity: 'voter', status: 'activo',
     fields: [
@@ -263,23 +218,23 @@ async function main() {
   }
   put('messaging', `usage-${month}`, { month, smsReserved: smsSent, smsSent });
 
-  // 10) Escucha social (keywords + menciones).
-  const SOURCES = ['facebook', 'twitter', 'instagram'] as const;
-  const SENT = ['positive', 'negative', 'neutral'] as const;
+  // 10) Escucha social.
+  const SOURCES = ['facebook', 'twitter', 'instagram'];
+  const SENT = ['positive', 'negative', 'neutral'];
   put('keywords', 'demo-kw-1', { keyword: 'nuestro candidato', source: 'twitter', status: 'active' });
   put('keywords', 'demo-kw-2', { keyword: 'propuesta de seguridad', source: 'facebook', status: 'active' });
   for (let i = 1; i <= 40; i++) {
     const city = pick(CITIES);
     put('socialMentions', `demo-mention-${pad(i)}`, {
-      keywordId: pick(['demo-kw-1', 'demo-kw-2']), source: pick([...SOURCES]),
+      keywordId: pick(['demo-kw-1', 'demo-kw-2']), source: pick(SOURCES),
       content: pick(['Me gusta la propuesta de empleo joven.', 'No estoy de acuerdo con el plan de movilidad.', 'Buen evento en el parque hoy.', '¿Alguien sabe la agenda de esta semana?']),
       author: `@ciudadano${i}`, url: `https://ejemplo.local/post/${i}`, timestamp: isoDaysFromNow(-int(0, 14)),
-      sentiment: pick([...SENT]),
+      sentiment: pick(SENT),
       latitude: +(city.lat + (rnd() - 0.5) * 0.1).toFixed(6), longitude: +(city.lng + (rnd() - 0.5) * 0.1).toFixed(6),
     });
   }
 
-  // 11) Estrategia IA (ejemplo para el módulo de Análisis).
+  // 11) Estrategia IA.
   put('generatedStrategies', 'demo-strategy-1', {
     campaignId: 'demo-campaign-1', generatedAt: isoDaysFromNow(-5), status: 'active',
     inputs: { campaignData: 'Alcaldía, ciudad capital, electorado urbano joven.', lugar: 'Ciudad Capital', objectives: 'Subir recordación y cobertura en el sur.', resourceConstraints: 'Presupuesto medio, 3 meses.' },
@@ -297,11 +252,10 @@ async function main() {
 
   await commitAll(db, ops);
 
-  console.log('\n✅ Seed demo completado:');
-  console.log(`   ${CITIES.length} ciudades · ${allUserIds.length} usuarios · ${CAMPAIGNS.length} campañas`);
-  console.log(`   ${VOTERS} votantes (con geo) · 30 tareas · 60 llamadas · 1 formulario`);
-  console.log(`   12 SMS (cupo ${month}: ${smsSent}) · 40 menciones sociales · 1 estrategia IA`);
-  console.log('\nNota: el flujo de WhatsApp vive en Postgres (no Firestore); si quieres un flujo demo publicado, lo sembramos aparte.');
+  const counts = {
+    ciudades: CITIES.length, usuarios: allUserIds.length, campañas: CAMPAIGNS.length,
+    votantes: VOTERS, tareas: 30, llamadas: 60, formularios: 1, sms: 12, menciones: 40, estrategias: 1,
+  };
+  const summary = `${VOTERS} votantes, ${allUserIds.length} usuarios, ${CAMPAIGNS.length} campañas, 30 tareas, 60 llamadas, 12 SMS (cupo ${month}: ${smsSent}), 40 menciones, 1 estrategia.`;
+  return { summary, counts };
 }
-
-main().then(() => process.exit(0)).catch((e) => { console.error('\n❌ Error:', e?.message || e); process.exit(1); });

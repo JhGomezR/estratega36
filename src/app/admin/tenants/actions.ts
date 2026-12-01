@@ -25,6 +25,7 @@ import { logPlatformAudit } from '@/lib/platform-audit';
 import { logSystem } from '@/lib/central-log';
 import { addCycle, planPriceFor, isOverdue, type BillingCycle } from '@/lib/billing';
 import type { TenantStatus, TenantBilling } from '@/lib/types';
+import { seedDemoData } from '@/lib/demo-seed';
 
 const ProvisionInput = z.object({
   idToken: z.string().min(1),
@@ -288,6 +289,40 @@ export async function changeTenantPlan(input: {
     return { success: true };
   } catch (e: any) {
     return { success: false, error: e?.message || 'No se pudo cambiar el plan.' };
+  }
+}
+
+/**
+ * Siembra datos FICTICIOS en un tenant (presentación a clientes). Corre en el
+ * servidor con el Admin SDK sobre la base dedicada del tenant. Solo operador de
+ * plataforma. El `wipe` (borrar antes) SOLO se permite en tenants cuyo id
+ * contenga "demo", para no vaciar por accidente a un cliente real.
+ */
+export async function seedDemoTenant(input: {
+  idToken: string;
+  tenantId: string;
+  voters?: number;
+  wipe?: boolean;
+}): Promise<{ success: boolean; summary?: string; error?: string }> {
+  try {
+    const caller = await requirePlatformAdmin(input.idToken);
+    const snap = await adminDb.collection('tenants').doc(input.tenantId).get();
+    if (!snap.exists) return { success: false, error: 'El tenant no existe.' };
+    const data = snap.data() as { databaseId?: string; status?: string } | undefined;
+    if (!data?.databaseId || data.databaseId === '(default)') {
+      return { success: false, error: 'El tenant no tiene una base dedicada válida (¿aprovisionamiento incompleto?).' };
+    }
+    if (data.status !== 'active') {
+      return { success: false, error: 'El tenant debe estar activo para sembrar datos.' };
+    }
+    // Seguro anti-accidente: WIPE solo en tenants demo.
+    const wipe = !!input.wipe && input.tenantId.toLowerCase().includes('demo');
+    const db = getTenantDb(data.databaseId);
+    const res = await seedDemoData(db, { voters: input.voters, wipe });
+    await logPlatformAudit(caller, 'tenant:seed_demo', { tenantId: input.tenantId, wipe, summary: res.summary });
+    return { success: true, summary: res.summary };
+  } catch (e: any) {
+    return { success: false, error: e?.message || 'No se pudo sembrar datos demo.' };
   }
 }
 

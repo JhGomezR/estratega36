@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { collection } from 'firebase/firestore';
-import { Loader2, PlusCircle, LogIn, Power, PowerOff, Palette, Trash2, Package, Pencil } from 'lucide-react';
+import { Loader2, PlusCircle, LogIn, Power, PowerOff, Palette, Trash2, Package, Pencil, Sprout } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useMemoFirebase } from '@/firebase';
 import { setImpersonation } from '@/firebase/tenant-db';
 import type { Tenant, Plan } from '@/lib/types';
@@ -20,9 +20,10 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
+import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { useActiveCities } from '@/hooks/use-active-cities';
-import { provisionTenant, setTenantStatus, updateTenantBranding, deleteTenant, changeTenantPlan, updateTenant } from './actions';
+import { provisionTenant, setTenantStatus, updateTenantBranding, deleteTenant, changeTenantPlan, updateTenant, seedDemoTenant } from './actions';
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   active: 'default',
@@ -37,7 +38,7 @@ const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | '
 const DEFAULT_LOCATION_ID = 'us-central1';
 
 const EMPTY_CREATE = {
-  displayName: '', companyName: '', city: '', plan: 'estratega', billingCycle: 'monthly',
+  displayName: '', companyName: '', city: '', plan: '', billingCycle: 'monthly',
   locationId: DEFAULT_LOCATION_ID, adminEmail: '', adminPassword: '', adminFullName: '',
 };
 
@@ -69,6 +70,10 @@ export default function TenantsPage() {
   const [editTarget, setEditTarget] = React.useState<Tenant | null>(null);
   const [editForm, setEditForm] = React.useState({ displayName: '', companyName: '', city: '' });
   const [savingEdit, setSavingEdit] = React.useState(false);
+  const [seedTarget, setSeedTarget] = React.useState<Tenant | null>(null);
+  const [seedVoters, setSeedVoters] = React.useState('200');
+  const [seedWipe, setSeedWipe] = React.useState(false);
+  const [seeding, setSeeding] = React.useState(false);
 
   const idToken = async () => {
     const t = await auth.currentUser?.getIdToken();
@@ -179,6 +184,32 @@ export default function TenantsPage() {
     }
   };
 
+  const openSeed = (t: Tenant) => { setSeedTarget(t); setSeedVoters('200'); setSeedWipe(false); };
+  const handleSeed = async () => {
+    if (!seedTarget) return;
+    setSeeding(true);
+    try {
+      const res = await seedDemoTenant({
+        idToken: await idToken(),
+        tenantId: seedTarget.id,
+        voters: Math.max(1, parseInt(seedVoters, 10) || 200),
+        wipe: seedWipe,
+      });
+      if (res.success) {
+        toast({ variant: 'success', title: 'Datos demo sembrados', description: res.summary });
+        setSeedTarget(null);
+      } else {
+        toast({ variant: 'destructive', title: 'Error', description: res.error });
+      }
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Error', description: e.message });
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const isDemoTenant = (t: Tenant | null) => !!t && t.id.toLowerCase().includes('demo');
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -227,6 +258,9 @@ export default function TenantsPage() {
                       </Button>
                       <Button variant="ghost" size="icon" title="Cambiar plan" onClick={() => openPlan(t)}>
                         <Package className="h-4 w-4" />
+                      </Button>
+                      <Button variant="ghost" size="icon" title="Sembrar datos demo" onClick={() => openSeed(t)} disabled={t.status !== 'active'}>
+                        <Sprout className="h-4 w-4" />
                       </Button>
                       <Button variant="ghost" size="icon" title="Branding" onClick={() => setBrandingTenant(t)}>
                         <Palette className="h-4 w-4" />
@@ -286,13 +320,14 @@ export default function TenantsPage() {
             <div className="space-y-1">
               <Label>Plan</Label>
               <Select value={form.plan} onValueChange={(v) => setForm({ ...form, plan: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Selecciona un plan" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="basico">Básico</SelectItem>
-                  <SelectItem value="estratega">Estratega</SelectItem>
-                  <SelectItem value="360">360</SelectItem>
+                  {(plans || []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                 </SelectContent>
               </Select>
+              {(!plans || plans.length === 0) && (
+                <p className="text-xs text-muted-foreground">No hay planes. Créalos primero en «Planes».</p>
+              )}
             </div>
             <div className="space-y-1">
               <Label>Ciclo de facturación</Label>
@@ -324,7 +359,7 @@ export default function TenantsPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={submitting}>Cancelar</Button>
-            <Button onClick={handleCreate} disabled={submitting}>
+            <Button onClick={handleCreate} disabled={submitting || !form.plan || form.displayName.trim().length < 2}>
               {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Crear
             </Button>
           </DialogFooter>
@@ -397,6 +432,38 @@ export default function TenantsPage() {
             <Button variant="outline" onClick={() => setPlanTarget(null)} disabled={changingPlan}>Cancelar</Button>
             <Button onClick={handleChangePlan} disabled={changingPlan || !selectedPlan}>
               {changingPlan && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Guardar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Sembrar datos demo */}
+      <Dialog open={!!seedTarget} onOpenChange={(o) => { if (!o) setSeedTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Sembrar datos demo — {seedTarget?.displayName}</DialogTitle>
+            <DialogDescription>
+              Agrega datos ficticios (equipo, campañas, votantes con geo, tareas, llamadas, formularios, SMS, escucha social, estrategia IA) a la base del tenant. Aditivo e idempotente (IDs demo-*).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <Label>Votantes a generar</Label>
+              <Input type="number" min={1} max={2000} value={seedVoters} onChange={(e) => setSeedVoters(e.target.value)} placeholder="200" />
+              <p className="text-xs text-muted-foreground">Se dispersan en el mapa (Bogotá, Medellín, Cali, Barranquilla…). Máx. 2000.</p>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={seedWipe} onCheckedChange={(v) => setSeedWipe(v === true)} disabled={!isDemoTenant(seedTarget)} />
+              <span>Borrar datos de negocio previos antes de sembrar</span>
+            </label>
+            {!isDemoTenant(seedTarget) && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">El borrado solo se permite en tenants cuyo id contenga «demo» (este no lo es), para no vaciar un cliente real.</p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSeedTarget(null)} disabled={seeding}>Cancelar</Button>
+            <Button onClick={handleSeed} disabled={seeding}>
+              {seeding && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Sembrar
             </Button>
           </DialogFooter>
         </DialogContent>
