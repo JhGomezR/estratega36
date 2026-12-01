@@ -52,11 +52,17 @@ interface UserFormProps {
   campaigns: Campaign[];
   lists: Record<string, ManagedList | undefined>;
   allUsers: User[];
+  /**
+   * Valores iniciales para CREAR un usuario prellenado (p. ej. al convertir un
+   * votante en usuario): tienen prioridad sobre los derivados de `user`. No
+   * activan el "modo edición" (el email sigue editable, se pide contraseña).
+   */
+  initialValues?: Partial<UserFormValues>;
   onSubmit: (data: UserFormValues) => void;
   onCancel: () => void;
 }
 
-export function UserForm({ user, roles, campaigns, lists, allUsers, onSubmit, onCancel }: UserFormProps) {
+export function UserForm({ user, roles, campaigns, lists, allUsers, initialValues, onSubmit, onCancel }: UserFormProps) {
   const { user: authUser } = useUser();
   const { role: currentUserRole } = usePermissions();
   const isAdmin = currentUserRole?.name.toLowerCase().includes('admin');
@@ -69,18 +75,18 @@ export function UserForm({ user, roles, campaigns, lists, allUsers, onSubmit, on
   const form = useForm<UserFormValues>({
     resolver: zodResolver(userFormSchema),
     defaultValues: {
-      firstName: user?.firstName ?? "",
-      lastName: user?.lastName ?? "",
-      idType: user?.idType,
-      idNumber: user?.idNumber ?? "",
-      email: user?.email ?? "",
+      firstName: initialValues?.firstName ?? user?.firstName ?? "",
+      lastName: initialValues?.lastName ?? user?.lastName ?? "",
+      idType: initialValues?.idType ?? user?.idType,
+      idNumber: initialValues?.idNumber ?? user?.idNumber ?? "",
+      email: initialValues?.email ?? user?.email ?? "",
       username: "",
       password: "",
-      phone: user?.phone ?? "",
-      roleId: user?.roleId ?? undefined,
-      cityIds: user?.cityIds ?? [],
-      campaignIds: user?.campaignIds ?? [],
-      parentId: user?.parentId ?? (isAdmin ? undefined : authUser?.uid)
+      phone: initialValues?.phone ?? user?.phone ?? "",
+      roleId: initialValues?.roleId ?? user?.roleId ?? undefined,
+      cityIds: initialValues?.cityIds ?? user?.cityIds ?? [],
+      campaignIds: initialValues?.campaignIds ?? user?.campaignIds ?? [],
+      parentId: initialValues?.parentId ?? user?.parentId ?? (isAdmin ? undefined : authUser?.uid)
     },
   });
 

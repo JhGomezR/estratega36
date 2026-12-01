@@ -12,91 +12,128 @@ interface ChartData {
     id: string;
     roleName: string;
     children: ChartData[];
+    /** Tamaño del nodo = tamaño total de su red (equipo + votantes). */
     value: number;
+    /** Votantes en todo el subárbol (directos + de su descendencia). */
+    voterCount: number;
+    /** Usuarios (equipo) en todo el subárbol. */
+    teamCount: number;
     isVoter?: boolean;
     isCampaign?: boolean;
 }
 
+// Paleta fija vívida (estable por rol): evita el parseo de CSS/HSL de amCharts.
+const ROLE_PALETTE = [
+    0x2563eb, 0x059669, 0xdb2777, 0x7c3aed, 0x0891b2,
+    0xca8a04, 0xdc2626, 0x4f46e5, 0x16a34a, 0x9333ea,
+];
 function stringToColor(str: string): am5.Color {
     let hash = 0;
     for (let i = 0; i < str.length; i++) {
         hash = str.charCodeAt(i) + ((hash << 5) - hash);
     }
-    let color = '#';
-    for (let i = 0; i < 3; i++) {
-        const value = (hash >> (i * 8)) & 0xFF;
-        color += ('00' + value.toString(16)).substr(-2);
-    }
-    return am5.color(color);
+    return am5.color(ROLE_PALETTE[Math.abs(hash) % ROLE_PALETTE.length]);
 }
 
+const CAMPAIGN_COLOR = am5.color(0x4338ca); // indigo-700
+const VOTER_COLOR = am5.color(0xf59e0b);    // amber-500
 
-const buildHierarchyData = (campaign: Campaign, allUsers: User[], allVoters: Voter[], allRoles: Role[]): ChartData => {
+interface BuildResult {
+    root: ChartData;
+    totalUsers: number;
+    totalVoters: number;
+}
+
+const buildHierarchyData = (
+    campaign: Campaign,
+    allUsers: User[],
+    allVoters: Voter[],
+    allRoles: Role[],
+): BuildResult => {
     const roleMap = new Map(allRoles.map(role => [role.id, role.name]));
     const adminRolesToExclude = ['admin', 'super'];
 
-    // 1. Get users for the current campaign, excluding admin/super roles
+    // 1. Usuarios de ESTA campaña (excluye admin/super: son operativos, no red).
     const campaignUsers = allUsers.filter(u => {
         const roleName = roleMap.get(u.roleId)?.toLowerCase() || '';
-        return u.status === 'activo' && u.campaignIds.includes(campaign.id) && !adminRolesToExclude.includes(roleName);
+        return (
+            u.status === 'activo' &&
+            Array.isArray(u.campaignIds) &&
+            u.campaignIds.includes(campaign.id) &&
+            !adminRolesToExclude.includes(roleName)
+        );
     });
     const campaignUserIds = new Set(campaignUsers.map(u => u.id));
 
-    // 2. Recursive function to build a branch for a given user
-    const buildBranch = (user: User): ChartData => {
-        // Find users who have the current user as their parent
-        const childrenUsers = campaignUsers.filter(child => child.parentId === user.id);
-        
-        // Find voters registered by the current user
-        const childrenVoters = allVoters
-            .filter(voter => voter.promoterId === user.id && voter.status === 'activo')
-            .map(voter => ({
-                id: voter.id,
-                name: `${voter.firstName} ${voter.lastName}`,
-                roleName: "Votante",
-                children: [],
-                value: 1,
-                isVoter: true,
-            }));
+    // Votantes activos NO convertidos en usuario (el convertido aparece como
+    // nodo de usuario con su propia descendencia, nunca duplicado como hoja).
+    const activeVoters = allVoters.filter(v => v.status === 'activo' && !v.userId);
 
-        // Recursively build branches for child users
-        const userChildrenNodes = childrenUsers.map(buildBranch);
-        
-        const allChildren = [...userChildrenNodes, ...childrenVoters];
+    let totalUsers = 0;
+    let totalVoters = 0;
 
-        const totalValue = allChildren.reduce((sum, child) => sum + child.value, 0);
+    // 2. Rama recursiva de un usuario: su equipo (parentId) + sus votantes (promoterId).
+    const buildBranch = (user: User, seen: Set<string>): ChartData => {
+        seen.add(user.id);
+        totalUsers += 1;
+
+        const childUsers = campaignUsers.filter(
+            child => child.parentId === user.id && !seen.has(child.id),
+        );
+        const childUserNodes = childUsers.map(c => buildBranch(c, seen));
+
+        const directVoters = activeVoters
+            .filter(voter => voter.promoterId === user.id)
+            .map<ChartData>(voter => {
+                totalVoters += 1;
+                return {
+                    id: voter.id,
+                    name: `${voter.firstName} ${voter.lastName}`,
+                    roleName: 'Votante',
+                    children: [],
+                    value: 1,
+                    voterCount: 0,
+                    teamCount: 0,
+                    isVoter: true,
+                };
+            });
+
+        const teamCount =
+            childUserNodes.length + childUserNodes.reduce((s, c) => s + c.teamCount, 0);
+        const voterCount =
+            directVoters.length + childUserNodes.reduce((s, c) => s + c.voterCount, 0);
 
         return {
             id: user.id,
             name: `${user.firstName} ${user.lastName}`,
-            roleName: roleMap.get(user.roleId) || 'Sin Rol',
-            children: allChildren,
-            value: totalValue > 0 ? totalValue : 1, // Node should have value even if it has no children
+            roleName: roleMap.get(user.roleId) || 'Sin rol',
+            children: [...childUserNodes, ...directVoters],
+            value: Math.max(1, teamCount + voterCount),
+            voterCount,
+            teamCount,
         };
     };
 
-    // 3. Find root users (those without a parent in this campaign)
-    const rootUsers = campaignUsers.filter(user => {
-        return !user.parentId || !campaignUserIds.has(user.parentId);
-    });
+    // 3. Raíces: usuarios sin padre (o cuyo padre no está en esta campaña).
+    const seen = new Set<string>();
+    const rootUsers = campaignUsers.filter(
+        u => !u.parentId || !campaignUserIds.has(u.parentId),
+    );
+    const rootNodes = rootUsers.map(u => buildBranch(u, seen));
 
-    // 4. Build the tree starting from root users
-    const rootNodes = rootUsers.map(buildBranch);
-
-    // 5. Create the final campaign root node
-    const campaignRoot: ChartData = {
+    const root: ChartData = {
         id: campaign.id,
         name: campaign.name,
-        roleName: "Campaña",
+        roleName: 'Campaña',
         isCampaign: true,
         children: rootNodes,
-        value: rootNodes.reduce((sum, node) => sum + node.value, 0),
+        value: Math.max(1, rootNodes.reduce((s, n) => s + n.value, 0)),
+        voterCount: rootNodes.reduce((s, n) => s + n.voterCount, 0),
+        teamCount: rootNodes.reduce((s, n) => s + n.teamCount, 0),
     };
 
-    return campaignRoot;
+    return { root, totalUsers, totalVoters };
 };
-
-
 
 interface NetworkHierarchyChartProps {
     campaign: Campaign;
@@ -107,81 +144,137 @@ interface NetworkHierarchyChartProps {
 
 export default function NetworkHierarchyChart({ campaign, users, voters, roles }: NetworkHierarchyChartProps) {
     const chartRef = useRef<HTMLDivElement>(null);
-    const data = React.useMemo(() => buildHierarchyData(campaign, users, voters, roles), [campaign, users, voters, roles]);
+    const { root: data, totalUsers, totalVoters } = React.useMemo(
+        () => buildHierarchyData(campaign, users, voters, roles),
+        [campaign, users, voters, roles],
+    );
 
     useLayoutEffect(() => {
-        if (!chartRef.current || !data) return;
+        if (!chartRef.current || !data || data.children.length === 0) return;
 
-        let root = am5.Root.new(chartRef.current);
-        
+        const root = am5.Root.new(chartRef.current);
         root.setThemes([am5themes_Animated.new(root)]);
 
-        let zoomableContainer = root.container.children.push(
-          am5.ZoomableContainer.new(root, {
-            width: am5.p100,
-            height: am5.p100,
-            wheelable: true,
-            pinchZoom: true
-          })
+        const zoomableContainer = root.container.children.push(
+            am5.ZoomableContainer.new(root, {
+                width: am5.p100,
+                height: am5.p100,
+                wheelable: true,
+                pinchZoom: true,
+            }),
         );
-        
-        zoomableContainer.children.push(am5.ZoomTools.new(root, {
-            target: zoomableContainer
-        }));
+        zoomableContainer.children.push(am5.ZoomTools.new(root, { target: zoomableContainer }));
 
-        let series = zoomableContainer.contents.children.push(am5hierarchy.Tree.new(root, {
-            valueField: "value",
-            categoryField: "name",
-            childDataField: "children",
-            orientation: "vertical",
-            downDepth: 1,
-            initialDepth: 10,
-            singleBranchOnly: false,
-        }));
-        
+        const series = zoomableContainer.contents.children.push(
+            am5hierarchy.ForceDirected.new(root, {
+                valueField: "value",
+                categoryField: "name",
+                childDataField: "children",
+                idField: "id",
+                // Muestra la campaña + el equipo; los votantes se despliegan al clic.
+                initialDepth: 2,
+                topDepth: 0,
+                minRadius: 11,
+                maxRadius: 46,
+                centerStrength: 0.45,
+                manyBodyStrength: -16,
+                linkWithStrength: 0,
+                velocityDecay: 0.45,
+            }),
+        );
+
         series.nodes.template.setAll({
-            toggleKey: "active",
-            tooltipText: "{name}\\nRol: {roleName}\\nVotantes: {value}",
+            tooltipText: "[bold]{name}[/]\nRol: {roleName}\nEquipo: {teamCount}  ·  Votantes: {voterCount}",
             cursor: "pointer",
+            toggleKey: "disabled",
         } as any);
 
+        series.circles.template.setAll({
+            strokeWidth: 2,
+            strokeOpacity: 0.9,
+            fillOpacity: 0.95,
+        });
         series.circles.template.adapters.add("fill", (fill, target) => {
-            const dataContext = target.dataItem?.dataContext as ChartData | undefined;
-            if (dataContext?.isCampaign) return am5.color(0x1A237E);
-            if (dataContext?.isVoter) return am5.color(0xFFC107);
-            if (dataContext?.roleName) {
-                return stringToColor(dataContext.roleName);
-            }
+            const dc = target.dataItem?.dataContext as ChartData | undefined;
+            if (dc?.isCampaign) return CAMPAIGN_COLOR;
+            if (dc?.isVoter) return VOTER_COLOR;
+            if (dc?.roleName) return stringToColor(dc.roleName);
             return fill;
         });
-
-        series.circles.template.setAll({
-          radius: 20,
+        series.circles.template.adapters.add("stroke", (stroke, target) => {
+            const dc = target.dataItem?.dataContext as ChartData | undefined;
+            if (dc?.isCampaign) return CAMPAIGN_COLOR;
+            if (dc?.isVoter) return VOTER_COLOR;
+            if (dc?.roleName) return stringToColor(dc.roleName);
+            return stroke;
         });
 
-        series.labels.template.setAll({
-            fontSize: 10,
-            text: "{name}",
-            oversizedBehavior: "wrap",
-            textAlign: "center",
-            width: 70
-        });
-        
         series.links.template.setAll({
-            strokeWidth: 2,
+            strokeWidth: 1.5,
+            strokeOpacity: 0.35,
+        });
+
+        // Etiquetas: oculta las de votantes para no saturar (se ven en el tooltip).
+        series.labels.template.setAll({
+            fontSize: 11,
+            fontWeight: "500",
+            text: "{name}",
+            oversizedBehavior: "truncate",
+            maxWidth: 110,
+        });
+        series.labels.template.adapters.add("forceHidden", (hidden, target) => {
+            const dc = target.dataItem?.dataContext as ChartData | undefined;
+            return dc?.isVoter ? true : hidden;
         });
 
         series.data.setAll([data]);
         series.set("selectedDataItem", series.dataItems[0]);
+        series.appear(800, 100);
 
         return () => {
             root.dispose();
         };
     }, [data]);
 
-    if (!data || (data.children?.length === 0)) {
-        return <div className="flex items-center justify-center h-full"><p className="text-muted-foreground">No hay usuarios en esta campaña para mostrar en la red.</p></div>
+    if (!data || data.children.length === 0) {
+        return (
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+                <p className="font-medium text-muted-foreground">
+                    Esta campaña aún no tiene red para mostrar.
+                </p>
+                <p className="max-w-md text-sm text-muted-foreground">
+                    Asigna usuarios (promotores/coordinadores) a esta campaña y registra votantes
+                    con su promotor. La red crece a medida que cada usuario trae votantes y, cuando
+                    un votante se convierte en usuario, también suma su propia descendencia.
+                </p>
+            </div>
+        );
     }
 
-    return <div ref={chartRef} style={{ width: "100%", height: "100%" }}></div>;
-};
+    return (
+        <div className="relative h-full w-full">
+            <div ref={chartRef} className="h-full w-full" />
+            {/* Resumen + leyenda superpuestos */}
+            <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-1 rounded-md border bg-background/85 px-3 py-2 text-xs shadow-sm backdrop-blur">
+                <span className="font-semibold">{campaign.name}</span>
+                <span className="text-muted-foreground">
+                    {totalUsers} usuario(s) · {totalVoters} votante(s)
+                </span>
+            </div>
+            <div className="pointer-events-none absolute right-3 top-3 flex flex-col gap-1 rounded-md border bg-background/85 px-3 py-2 text-xs shadow-sm backdrop-blur">
+                <span className="flex items-center gap-2">
+                    <span className="inline-block h-3 w-3 rounded-full" style={{ background: '#4338ca' }} />
+                    Campaña
+                </span>
+                <span className="flex items-center gap-2">
+                    <span className="inline-block h-3 w-3 rounded-full" style={{ background: '#22c55e' }} />
+                    Equipo (color por rol)
+                </span>
+                <span className="flex items-center gap-2">
+                    <span className="inline-block h-3 w-3 rounded-full" style={{ background: '#f59e0b' }} />
+                    Votante
+                </span>
+            </div>
+        </div>
+    );
+}

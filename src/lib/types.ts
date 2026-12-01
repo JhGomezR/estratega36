@@ -22,6 +22,13 @@ export type Voter = WithId<{
   longitude?: number;
   sector?: string;
   status: 'activo' | 'inactivo';
+  /**
+   * Si este votante fue PROMOVIDO a usuario (cuenta de acceso), aquí queda el
+   * uid del usuario resultante. Preserva el enlace de referido y evita que el
+   * Mapa de Red lo muestre dos veces: aparece como nodo de usuario (con su
+   * propia descendencia), no como hoja de votante.
+   */
+  userId?: string;
 }>;
 
 export type Investor = {

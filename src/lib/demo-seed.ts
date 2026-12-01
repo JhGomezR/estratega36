@@ -112,10 +112,23 @@ export async function seedDemoData(db: Firestore, opts: SeedOptions = {}): Promi
     permissions: ['voter:read', 'voter:create', 'voter:update', 'call:read', 'call:create'],
   });
 
-  // 3) Equipo (usuarios demo): 2 coordinadores + 6 promotores.
+  // 3) Equipo (usuarios demo) formando una RED DE REFERIDOS de varios niveles,
+  //    base del Mapa de Red: Campaña → Coordinador → Promotor → (sub)Promotor.
+  //    Cada usuario pertenece a una campaña (`campaignIds`) y cuelga de su
+  //    `parentId` (quién lo trajo). Los votantes cuelgan de su promotor.
+  const C1 = 'demo-campaign-1'; // Alcaldía — campaña del coordinador 1
+  const C2 = 'demo-campaign-2'; // Gobernación — campaña del coordinador 2
   const promoterIds: string[] = [];
   const allUserIds: string[] = [];
-  const makeUser = (n: number, roleId: 'demo-coordinador' | 'demo-promotor', cityId: string) => {
+  /** campaignId por usuario (para que el votante herede la campaña de su promotor). */
+  const userCampaign: Record<string, string> = {};
+  const makeUser = (
+    n: number,
+    roleId: 'demo-coordinador' | 'demo-promotor',
+    cityId: string,
+    campaignId: string,
+    parentId?: string,
+  ) => {
     const id = `demo-user-${pad(n, 2)}`;
     const firstName = pick(FIRST);
     const lastName = `${pick(LAST)} ${pick(LAST)}`;
@@ -124,15 +137,23 @@ export async function seedDemoData(db: Firestore, opts: SeedOptions = {}): Promi
       idType: 'cedula_ciudadania', idNumber: String(int(10000000, 99999999)),
       email: `${firstName}.${lastName.split(' ')[0]}.${n}@demo.local`.toLowerCase().replace(/[^a-z0-9.@]/g, ''),
       phone: `3${int(10, 20)}${int(1000000, 9999999)}`,
-      roleId, cityIds: [cityId], campaignIds: [],
+      roleId, cityIds: [cityId], campaignIds: [campaignId],
+      ...(parentId ? { parentId } : {}),
       avatar: `https://picsum.photos/seed/${id}/100/100`, status: 'activo',
     });
     allUserIds.push(id);
+    userCampaign[id] = campaignId;
     if (roleId === 'demo-promotor') promoterIds.push(id);
   };
-  makeUser(1, 'demo-coordinador', 'bogota');
-  makeUser(2, 'demo-coordinador', 'medellin');
-  for (let i = 3; i <= 8; i++) makeUser(i, 'demo-promotor', CITIES[i % CITIES.length].id);
+  // Dos ramas (una por campaña activa), con un sub-nivel de promotor cada una.
+  makeUser(1, 'demo-coordinador', 'bogota', C1);                      // raíz campaña 1
+  makeUser(2, 'demo-coordinador', 'medellin', C2);                    // raíz campaña 2
+  makeUser(3, 'demo-promotor', 'bogota', C1, 'demo-user-01');
+  makeUser(4, 'demo-promotor', 'soacha', C1, 'demo-user-01');
+  makeUser(5, 'demo-promotor', 'bogota', C1, 'demo-user-03');         // sub-nivel (bajo 03)
+  makeUser(6, 'demo-promotor', 'medellin', C2, 'demo-user-02');
+  makeUser(7, 'demo-promotor', 'envigado', C2, 'demo-user-02');
+  makeUser(8, 'demo-promotor', 'cali', C2, 'demo-user-06');           // sub-nivel (bajo 06)
 
   // 4) Campañas.
   const CAMPAIGNS = [
@@ -150,10 +171,13 @@ export async function seedDemoData(db: Firestore, opts: SeedOptions = {}): Promi
   }
   const campaignIds = CAMPAIGNS.map((c) => c.id);
 
-  // 5) Votantes con geolocalización (para el Mapa de Votantes).
+  // 5) Votantes con geolocalización (Mapa de Votantes) colgando de un promotor
+  //    (Mapa de Red). El votante HEREDA la campaña de su promotor para que
+  //    aparezca en la rama correcta del grafo.
   for (let i = 1; i <= VOTERS; i++) {
     const city = pick(CITIES);
     const hasEmail = rnd() > 0.6;
+    const promoterId = pick(promoterIds);
     put('voters', `demo-voter-${pad(i)}`, {
       firstName: pick(FIRST), lastName: `${pick(LAST)} ${pick(LAST)}`,
       age: int(18, 78), idType: 'cedula_ciudadania', idNumber: String(int(10000000, 1200000000)),
@@ -162,7 +186,7 @@ export async function seedDemoData(db: Firestore, opts: SeedOptions = {}): Promi
       phone: `3${int(10, 20)}${int(1000000, 9999999)}`,
       countryId: COUNTRY.id, departmentId: city.dept, cityId: city.id,
       vereda: pick(VEREDAS), address: `Cra ${int(1, 120)} # ${int(1, 90)}-${int(1, 99)}`,
-      promoterId: pick(promoterIds), campaignId: pick(campaignIds),
+      promoterId, campaignId: userCampaign[promoterId] ?? pick(campaignIds),
       registrationDate: isoDaysFromNow(-int(1, 110)),
       latitude: +(city.lat + (rnd() - 0.5) * 0.1).toFixed(6),
       longitude: +(city.lng + (rnd() - 0.5) * 0.1).toFixed(6),

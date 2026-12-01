@@ -18,14 +18,19 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
-import { PlusCircle, Edit, Trash2, ChevronLeft, ChevronRight, Search, Loader2 } from "lucide-react"
+import { PlusCircle, Edit, Trash2, ChevronLeft, ChevronRight, Search, Loader2, UserPlus } from "lucide-react"
 import type { Voter, City, User, Role, ManagedList, Campaign } from "@/lib/types"
 import { VoterForm, type VoterFormValues } from "@/components/voter-form"
+import { UserForm, type UserFormValues } from "@/components/user-form"
+import { createUser } from "@/app/administration/users/actions"
+import { getImpersonatedTenantId } from "@/firebase/tenant-db"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
 } from "@/components/ui/dialog"
 import {
   AlertDialog,
@@ -57,7 +62,7 @@ export default function VotersPage() {
   const { toast } = useToast();
   const auth = useAuth();
   const platformClaims = usePlatformClaims();
-  const { isAdmin } = usePermissions();
+  const { isAdmin, hasPermission } = usePermissions();
   const { user: currentUser, isUserLoading: currentUserLoading } = useUser();
 
   const votersCollectionRef = useMemoFirebase(() => firestore ? collection(firestore, `voters`) : null, [firestore]);
@@ -77,6 +82,8 @@ export default function VotersPage() {
   const [selectedVoter, setSelectedVoter] = React.useState<Voter | null>(null)
   const [isFormOpen, setIsFormOpen] = React.useState(false)
   const [voterToDelete, setVoterToDelete] = React.useState<Voter | null>(null)
+  const [voterToConvert, setVoterToConvert] = React.useState<Voter | null>(null)
+  const [converting, setConverting] = React.useState(false)
   const [searchQuery, setSearchQuery] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
   // Selección para asignación masiva de campaña (solo admin).
@@ -237,6 +244,34 @@ export default function VotersPage() {
       });
     }
   }
+
+  const canConvert = hasPermission('user:create');
+
+  const handleConvertSubmit = async (data: UserFormValues) => {
+    if (!voterToConvert || !firestore || !votersCollectionRef || !auth?.currentUser || !currentUser) return;
+    setConverting(true);
+    try {
+      const idToken = await auth.currentUser.getIdToken();
+      if (!idToken) throw new Error('Sesión no disponible. Vuelve a iniciar sesión.');
+      const result = await createUser(data, idToken, getImpersonatedTenantId());
+      if (result.error || !result.uid) throw new Error(result.error || 'No se pudo crear el usuario.');
+      // Enlaza el votante con su nueva cuenta: así el Mapa de Red lo muestra como
+      // nodo de usuario (con su propia descendencia) y no duplicado como votante.
+      setDocumentNonBlocking(doc(votersCollectionRef, voterToConvert.id), { userId: result.uid }, { merge: true });
+      logAuditEvent(currentUser, 'voter:convert_user', {
+        voterId: voterToConvert.id, uid: result.uid, name: `${data.firstName} ${data.lastName}`,
+      });
+      toast({
+        title: 'Votante convertido en usuario',
+        description: `${data.firstName} ${data.lastName} ya tiene acceso y puede traer votantes.`,
+      });
+      setVoterToConvert(null);
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Error al convertir', description: e?.message || 'No se pudo convertir el votante en usuario.' });
+    } finally {
+      setConverting(false);
+    }
+  };
 
   const handleFormSubmit = async (data: VoterFormValues, cityName: string, departmentName: string, countryName: string) => {
     if (!firestore || !votersCollectionRef || !currentUser) return;
@@ -407,6 +442,25 @@ export default function VotersPage() {
                     <TableCell>{getCampaignName(voter.campaignId)}</TableCell>
                     <TableCell>{format(parseISO(voter.registrationDate), 'yyyy-MM-dd')}</TableCell>
                     <TableCell className="text-right">
+                       {canConvert && (
+                         <TooltipProvider>
+                           <Tooltip>
+                             <TooltipTrigger asChild>
+                               <Button
+                                 variant="ghost"
+                                 size="icon"
+                                 disabled={!!voter.userId}
+                                 onClick={() => setVoterToConvert(voter)}
+                               >
+                                 <UserPlus className={`h-4 w-4 ${voter.userId ? 'text-muted-foreground' : 'text-primary'}`} />
+                               </Button>
+                             </TooltipTrigger>
+                             <TooltipContent>
+                               {voter.userId ? 'Ya es usuario' : 'Convertir en usuario'}
+                             </TooltipContent>
+                           </Tooltip>
+                         </TooltipProvider>
+                       )}
                        <Button variant="ghost" size="icon" onClick={() => handleEdit(voter)}>
                         <Edit className="h-4 w-4" />
                       </Button>
@@ -462,6 +516,42 @@ export default function VotersPage() {
           </div>
         </CardFooter>
       </Card>
+
+      <Dialog open={!!voterToConvert} onOpenChange={(open) => { if (!open && !converting) setVoterToConvert(null); }}>
+        <DialogContent className="sm:max-w-2xl md:max-w-3xl lg:max-w-4xl h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>Convertir votante en usuario</DialogTitle>
+            <DialogDescription>
+              Se creará una cuenta de acceso para{' '}
+              {voterToConvert ? `${voterToConvert.firstName} ${voterToConvert.lastName}` : ''}. Quedará
+              colgando de su promotor en el Mapa de Red y podrá registrar sus propios votantes.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex-1 overflow-y-auto pr-1">
+            {voterToConvert && (
+              <UserForm
+                roles={roles || []}
+                campaigns={(campaigns || []).filter(c => c.status !== 'Archivada')}
+                lists={lists}
+                allUsers={users || []}
+                initialValues={{
+                  firstName: voterToConvert.firstName,
+                  lastName: voterToConvert.lastName,
+                  idType: voterToConvert.idType,
+                  idNumber: voterToConvert.idNumber,
+                  phone: voterToConvert.phone ?? '',
+                  email: voterToConvert.email ?? '',
+                  cityIds: [voterToConvert.cityId],
+                  campaignIds: voterToConvert.campaignId ? [voterToConvert.campaignId] : [],
+                  parentId: voterToConvert.promoterId,
+                }}
+                onSubmit={handleConvertSubmit}
+                onCancel={() => setVoterToConvert(null)}
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
