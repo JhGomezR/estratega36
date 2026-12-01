@@ -5,7 +5,7 @@ import React, { useLayoutEffect, useRef } from 'react';
 import * as am5 from "@amcharts/amcharts5";
 import * as am5hierarchy from "@amcharts/amcharts5/hierarchy";
 import am5themes_Animated from "@amcharts/amcharts5/themes/Animated";
-import type { User, Voter, Role, Campaign } from '@/lib/types';
+import type { User, Role, Campaign } from '@/lib/types';
 
 interface ChartData {
     name: string;
@@ -18,7 +18,6 @@ interface ChartData {
     voterCount: number;
     /** Usuarios (equipo) en todo el subárbol. */
     teamCount: number;
-    isVoter?: boolean;
     isCampaign?: boolean;
 }
 
@@ -36,7 +35,6 @@ function stringToColor(str: string): am5.Color {
 }
 
 const CAMPAIGN_COLOR = am5.color(0x4338ca); // indigo-700
-const VOTER_COLOR = am5.color(0xf59e0b);    // amber-500
 
 interface BuildResult {
     root: ChartData;
@@ -44,16 +42,21 @@ interface BuildResult {
     totalVoters: number;
 }
 
+/**
+ * Construye la jerarquía SIN leer los documentos de votantes: usa un mapa de
+ * CONTEOS por usuario (`voterCounts[userId]` = votantes que trajo ese usuario),
+ * obtenido con consultas de agregación `count()`. Así el Mapa de Red cuesta
+ * ~N lecturas (N = usuarios) en vez de una por cada votante.
+ */
 const buildHierarchyData = (
     campaign: Campaign,
     allUsers: User[],
-    allVoters: Voter[],
+    voterCounts: Record<string, number>,
     allRoles: Role[],
 ): BuildResult => {
     const roleMap = new Map(allRoles.map(role => [role.id, role.name]));
     const adminRolesToExclude = ['admin', 'super'];
 
-    // 1. Usuarios de ESTA campaña (excluye admin/super: son operativos, no red).
     const campaignUsers = allUsers.filter(u => {
         const roleName = roleMap.get(u.roleId)?.toLowerCase() || '';
         return (
@@ -65,14 +68,8 @@ const buildHierarchyData = (
     });
     const campaignUserIds = new Set(campaignUsers.map(u => u.id));
 
-    // Votantes activos NO convertidos en usuario (el convertido aparece como
-    // nodo de usuario con su propia descendencia, nunca duplicado como hoja).
-    const activeVoters = allVoters.filter(v => v.status === 'activo' && !v.userId);
-
     let totalUsers = 0;
-    let totalVoters = 0;
 
-    // 2. Rama recursiva de un usuario: su equipo (parentId) + sus votantes (promoterId).
     const buildBranch = (user: User, seen: Set<string>): ChartData => {
         seen.add(user.id);
         totalUsers += 1;
@@ -80,41 +77,24 @@ const buildHierarchyData = (
         const childUsers = campaignUsers.filter(
             child => child.parentId === user.id && !seen.has(child.id),
         );
-        const childUserNodes = childUsers.map(c => buildBranch(c, seen));
+        const childNodes = childUsers.map(c => buildBranch(c, seen));
 
-        const directVoters = activeVoters
-            .filter(voter => voter.promoterId === user.id)
-            .map<ChartData>(voter => {
-                totalVoters += 1;
-                return {
-                    id: voter.id,
-                    name: `${voter.firstName} ${voter.lastName}`,
-                    roleName: 'Votante',
-                    children: [],
-                    value: 1,
-                    voterCount: 0,
-                    teamCount: 0,
-                    isVoter: true,
-                };
-            });
-
+        const direct = voterCounts[user.id] ?? 0;
         const teamCount =
-            childUserNodes.length + childUserNodes.reduce((s, c) => s + c.teamCount, 0);
-        const voterCount =
-            directVoters.length + childUserNodes.reduce((s, c) => s + c.voterCount, 0);
+            childNodes.length + childNodes.reduce((s, c) => s + c.teamCount, 0);
+        const voterCount = direct + childNodes.reduce((s, c) => s + c.voterCount, 0);
 
         return {
             id: user.id,
             name: `${user.firstName} ${user.lastName}`,
             roleName: roleMap.get(user.roleId) || 'Sin rol',
-            children: [...childUserNodes, ...directVoters],
+            children: childNodes,
             value: Math.max(1, teamCount + voterCount),
             voterCount,
             teamCount,
         };
     };
 
-    // 3. Raíces: usuarios sin padre (o cuyo padre no está en esta campaña).
     const seen = new Set<string>();
     const rootUsers = campaignUsers.filter(
         u => !u.parentId || !campaignUserIds.has(u.parentId),
@@ -132,21 +112,22 @@ const buildHierarchyData = (
         teamCount: rootNodes.reduce((s, n) => s + n.teamCount, 0),
     };
 
-    return { root, totalUsers, totalVoters };
+    return { root, totalUsers, totalVoters: root.voterCount };
 };
 
 interface NetworkHierarchyChartProps {
     campaign: Campaign;
     users: User[];
-    voters: Voter[];
+    /** Votantes directos por usuario (de `count()`), NO documentos de votantes. */
+    voterCounts: Record<string, number>;
     roles: Role[];
 }
 
-export default function NetworkHierarchyChart({ campaign, users, voters, roles }: NetworkHierarchyChartProps) {
+export default function NetworkHierarchyChart({ campaign, users, voterCounts, roles }: NetworkHierarchyChartProps) {
     const chartRef = useRef<HTMLDivElement>(null);
     const { root: data, totalUsers, totalVoters } = React.useMemo(
-        () => buildHierarchyData(campaign, users, voters, roles),
-        [campaign, users, voters, roles],
+        () => buildHierarchyData(campaign, users, voterCounts, roles),
+        [campaign, users, voterCounts, roles],
     );
 
     useLayoutEffect(() => {
@@ -171,13 +152,10 @@ export default function NetworkHierarchyChart({ campaign, users, voters, roles }
                 categoryField: "name",
                 childDataField: "children",
                 idField: "id",
-                // LIVIANO: solo campaña + primer nivel al cargar. Los votantes (y
-                // sub-equipos) se despliegan al hacer clic en su usuario, así no
-                // se simulan/dibujan cientos/miles de nodos de entrada.
-                initialDepth: 1,
+                initialDepth: 2,
                 topDepth: 0,
-                minRadius: 9,
-                maxRadius: 42,
+                minRadius: 12,
+                maxRadius: 44,
                 centerStrength: 0.45,
                 manyBodyStrength: -14,
                 linkWithStrength: 0,
@@ -186,38 +164,25 @@ export default function NetworkHierarchyChart({ campaign, users, voters, roles }
         );
 
         series.nodes.template.setAll({
-            // Tooltip solo informativo en usuarios/campaña (ver adapter abajo).
             tooltipText: "[bold]{name}[/]\nRol: {roleName}\nEquipo: {teamCount}  ·  Votantes: {voterCount}",
             cursor: "pointer",
             toggleKey: "disabled",
         } as any);
-        // Votantes: sin interacción (sin tooltip, sin coste de hover) → livianos.
-        series.nodes.template.adapters.add("interactive", (val, target) => {
-            const dc = target.dataItem?.dataContext as ChartData | undefined;
-            return dc?.isVoter ? false : val;
-        });
 
         series.circles.template.setAll({
             strokeWidth: 2,
             strokeOpacity: 0.9,
             fillOpacity: 0.95,
         });
-        // Votantes: borde más fino para abaratar el pintado masivo.
-        series.circles.template.adapters.add("strokeWidth", (w, target) => {
-            const dc = target.dataItem?.dataContext as ChartData | undefined;
-            return dc?.isVoter ? 0 : w;
-        });
         series.circles.template.adapters.add("fill", (fill, target) => {
             const dc = target.dataItem?.dataContext as ChartData | undefined;
             if (dc?.isCampaign) return CAMPAIGN_COLOR;
-            if (dc?.isVoter) return VOTER_COLOR;
             if (dc?.roleName) return stringToColor(dc.roleName);
             return fill;
         });
         series.circles.template.adapters.add("stroke", (stroke, target) => {
             const dc = target.dataItem?.dataContext as ChartData | undefined;
             if (dc?.isCampaign) return CAMPAIGN_COLOR;
-            if (dc?.isVoter) return VOTER_COLOR;
             if (dc?.roleName) return stringToColor(dc.roleName);
             return stroke;
         });
@@ -227,8 +192,7 @@ export default function NetworkHierarchyChart({ campaign, users, voters, roles }
             strokeOpacity: 0.35,
         });
 
-        // Etiquetas: SOLO el rol en usuarios que tengan rol (y el nombre de la
-        // campaña en la raíz). Los votantes no llevan texto → nodos livianos.
+        // Etiqueta: SOLO el rol en usuarios que tengan rol (+ nombre de campaña).
         series.labels.template.setAll({
             fontSize: 11,
             fontWeight: "500",
@@ -237,14 +201,13 @@ export default function NetworkHierarchyChart({ campaign, users, voters, roles }
         });
         series.labels.template.adapters.add("text", (text, target) => {
             const dc = target.dataItem?.dataContext as ChartData | undefined;
-            if (!dc || dc.isVoter) return "";
+            if (!dc) return "";
             if (dc.isCampaign) return dc.name;
             return dc.roleName && dc.roleName !== "Sin rol" ? dc.roleName : "";
         });
         series.labels.template.adapters.add("forceHidden", (hidden, target) => {
             const dc = target.dataItem?.dataContext as ChartData | undefined;
             if (!dc) return hidden;
-            if (dc.isVoter) return true;
             if (!dc.isCampaign && (!dc.roleName || dc.roleName === "Sin rol")) return true;
             return hidden;
         });
@@ -283,7 +246,7 @@ export default function NetworkHierarchyChart({ campaign, users, voters, roles }
                     {totalUsers} usuario(s) · {totalVoters} votante(s)
                 </span>
                 <span className="text-[11px] text-muted-foreground/80">
-                    Haz clic en un usuario para desplegar sus votantes.
+                    El tamaño del nodo refleja el tamaño de la red.
                 </span>
             </div>
             <div className="pointer-events-none absolute right-3 top-3 flex flex-col gap-1 rounded-md border bg-background/85 px-3 py-2 text-xs shadow-sm backdrop-blur">
@@ -292,12 +255,8 @@ export default function NetworkHierarchyChart({ campaign, users, voters, roles }
                     Campaña
                 </span>
                 <span className="flex items-center gap-2">
-                    <span className="inline-block h-3 w-3 rounded-full" style={{ background: '#22c55e' }} />
+                    <span className="inline-block h-3 w-3 rounded-full" style={{ background: '#2563eb' }} />
                     Equipo (color por rol)
-                </span>
-                <span className="flex items-center gap-2">
-                    <span className="inline-block h-3 w-3 rounded-full" style={{ background: '#f59e0b' }} />
-                    Votante
                 </span>
             </div>
         </div>

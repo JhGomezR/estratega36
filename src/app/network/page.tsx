@@ -2,8 +2,8 @@
 import React from 'react';
 import dynamic from 'next/dynamic';
 import { useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
-import { collection, doc } from 'firebase/firestore';
-import type { User, Voter, Role, Campaign } from '@/lib/types';
+import { collection, query, where, getCountFromServer } from 'firebase/firestore';
+import type { User, Role, Campaign } from '@/lib/types';
 import { Loader2 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -25,16 +25,57 @@ export default function NetworkPage() {
     const { user: authUser, isLoading: permissionsLoading, hasPermission } = usePermissions();
 
     const usersCollectionRef = useMemoFirebase(() => firestore ? collection(firestore, `users`) : null, [firestore]);
-    const votersCollectionRef = useMemoFirebase(() => firestore ? collection(firestore, `voters`) : null, [firestore]);
     const rolesCollectionRef = useMemoFirebase(() => firestore ? collection(firestore, `roles`) : null, [firestore]);
     const campaignsCollectionRef = useMemoFirebase(() => firestore ? collection(firestore, `campaigns`) : null, [firestore]);
 
     const { data: usersData, isLoading: usersLoading } = useCollection<User>(usersCollectionRef);
-    const { data: votersData, isLoading: votersLoading } = useCollection<Voter>(votersCollectionRef);
     const { data: rolesData, isLoading: rolesLoading } = useCollection<Role>(rolesCollectionRef);
     const { data: campaignsData, isLoading: campaignsLoading } = useCollection<Campaign>(campaignsCollectionRef);
-    
+
     const [selectedCampaignId, setSelectedCampaignId] = React.useState<string | undefined>(undefined);
+
+    // OPTIMIZACIÓN DE LECTURAS: en vez de leer TODA la colección `voters` (una
+    // lectura por votante), contamos los votantes por usuario con consultas de
+    // agregación `count()` (cada una ≈ 1 lectura). El mapa solo necesita CUÁNTOS
+    // votantes trajo cada usuario, no sus documentos → ~N lecturas (N=usuarios).
+    const [voterCounts, setVoterCounts] = React.useState<Record<string, number>>({});
+    const [countsLoading, setCountsLoading] = React.useState(false);
+
+    const countableUserIds = React.useMemo(() => {
+        if (!usersData || !rolesData) return [] as string[];
+        const roleMap = new Map(rolesData.map(r => [r.id, r.name?.toLowerCase()]));
+        const adminRoles = ['admin', 'super'];
+        return usersData
+            .filter(u => u.status === 'activo' && !adminRoles.includes(roleMap.get(u.roleId) || ''))
+            .map(u => u.id)
+            .sort();
+    }, [usersData, rolesData]);
+    const countsKey = countableUserIds.join(',');
+
+    React.useEffect(() => {
+        if (!firestore || countableUserIds.length === 0) { setVoterCounts({}); return; }
+        let cancelled = false;
+        setCountsLoading(true);
+        (async () => {
+            try {
+                const votersCol = collection(firestore, 'voters');
+                const entries = await Promise.all(countableUserIds.map(async (uid) => {
+                    try {
+                        const snap = await getCountFromServer(query(votersCol, where('promoterId', '==', uid)));
+                        return [uid, snap.data().count] as const;
+                    } catch {
+                        return [uid, 0] as const;
+                    }
+                }));
+                if (!cancelled) setVoterCounts(Object.fromEntries(entries));
+            } finally {
+                if (!cancelled) setCountsLoading(false);
+            }
+        })();
+        return () => { cancelled = true; };
+        // countsKey resume countableUserIds; refetch solo cuando cambia el set.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [firestore, countsKey]);
 
     const activeCampaigns = React.useMemo(() => {
         if (!campaignsData || !authUser || !usersData || !rolesData || !hasPermission('campaign:read')) return [];
@@ -59,7 +100,7 @@ export default function NetworkPage() {
     }, [activeCampaigns, selectedCampaignId]);
     
     const selectedCampaign = campaignsData?.find(c => c.id === selectedCampaignId);
-    const isLoading = usersLoading || votersLoading || rolesLoading || campaignsLoading || permissionsLoading;
+    const isLoading = usersLoading || rolesLoading || campaignsLoading || permissionsLoading || countsLoading;
 
     return (
         <div className="flex flex-col gap-8">
@@ -93,11 +134,11 @@ export default function NetworkPage() {
                         <div className="flex items-center justify-center h-full">
                             <Loader2 className="h-10 w-10 animate-spin text-primary" />
                         </div>
-                    ) : (selectedCampaign && usersData && votersData && rolesData) ? (
-                        <NetworkHierarchyChart 
+                    ) : (selectedCampaign && usersData && rolesData) ? (
+                        <NetworkHierarchyChart
                             campaign={selectedCampaign}
                             users={usersData}
-                            voters={votersData}
+                            voterCounts={voterCounts}
                             roles={rolesData}
                         />
                     ) : (
