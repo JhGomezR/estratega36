@@ -171,28 +171,41 @@ export default function NetworkHierarchyChart({ campaign, users, voters, roles }
                 categoryField: "name",
                 childDataField: "children",
                 idField: "id",
-                // Muestra la campaña + el equipo; los votantes se despliegan al clic.
-                initialDepth: 2,
+                // LIVIANO: solo campaña + primer nivel al cargar. Los votantes (y
+                // sub-equipos) se despliegan al hacer clic en su usuario, así no
+                // se simulan/dibujan cientos/miles de nodos de entrada.
+                initialDepth: 1,
                 topDepth: 0,
-                minRadius: 11,
-                maxRadius: 46,
+                minRadius: 9,
+                maxRadius: 42,
                 centerStrength: 0.45,
-                manyBodyStrength: -16,
+                manyBodyStrength: -14,
                 linkWithStrength: 0,
-                velocityDecay: 0.45,
+                velocityDecay: 0.5,
             }),
         );
 
         series.nodes.template.setAll({
+            // Tooltip solo informativo en usuarios/campaña (ver adapter abajo).
             tooltipText: "[bold]{name}[/]\nRol: {roleName}\nEquipo: {teamCount}  ·  Votantes: {voterCount}",
             cursor: "pointer",
             toggleKey: "disabled",
         } as any);
+        // Votantes: sin interacción (sin tooltip, sin coste de hover) → livianos.
+        series.nodes.template.adapters.add("interactive", (val, target) => {
+            const dc = target.dataItem?.dataContext as ChartData | undefined;
+            return dc?.isVoter ? false : val;
+        });
 
         series.circles.template.setAll({
             strokeWidth: 2,
             strokeOpacity: 0.9,
             fillOpacity: 0.95,
+        });
+        // Votantes: borde más fino para abaratar el pintado masivo.
+        series.circles.template.adapters.add("strokeWidth", (w, target) => {
+            const dc = target.dataItem?.dataContext as ChartData | undefined;
+            return dc?.isVoter ? 0 : w;
         });
         series.circles.template.adapters.add("fill", (fill, target) => {
             const dc = target.dataItem?.dataContext as ChartData | undefined;
@@ -214,17 +227,26 @@ export default function NetworkHierarchyChart({ campaign, users, voters, roles }
             strokeOpacity: 0.35,
         });
 
-        // Etiquetas: oculta las de votantes para no saturar (se ven en el tooltip).
+        // Etiquetas: SOLO el rol en usuarios que tengan rol (y el nombre de la
+        // campaña en la raíz). Los votantes no llevan texto → nodos livianos.
         series.labels.template.setAll({
             fontSize: 11,
             fontWeight: "500",
-            text: "{name}",
             oversizedBehavior: "truncate",
             maxWidth: 110,
         });
+        series.labels.template.adapters.add("text", (text, target) => {
+            const dc = target.dataItem?.dataContext as ChartData | undefined;
+            if (!dc || dc.isVoter) return "";
+            if (dc.isCampaign) return dc.name;
+            return dc.roleName && dc.roleName !== "Sin rol" ? dc.roleName : "";
+        });
         series.labels.template.adapters.add("forceHidden", (hidden, target) => {
             const dc = target.dataItem?.dataContext as ChartData | undefined;
-            return dc?.isVoter ? true : hidden;
+            if (!dc) return hidden;
+            if (dc.isVoter) return true;
+            if (!dc.isCampaign && (!dc.roleName || dc.roleName === "Sin rol")) return true;
+            return hidden;
         });
 
         series.data.setAll([data]);
@@ -259,6 +281,9 @@ export default function NetworkHierarchyChart({ campaign, users, voters, roles }
                 <span className="font-semibold">{campaign.name}</span>
                 <span className="text-muted-foreground">
                     {totalUsers} usuario(s) · {totalVoters} votante(s)
+                </span>
+                <span className="text-[11px] text-muted-foreground/80">
+                    Haz clic en un usuario para desplegar sus votantes.
                 </span>
             </div>
             <div className="pointer-events-none absolute right-3 top-3 flex flex-col gap-1 rounded-md border bg-background/85 px-3 py-2 text-xs shadow-sm backdrop-blur">
