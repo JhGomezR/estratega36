@@ -184,6 +184,31 @@ export function validateFlow(
     }
   }
 
+  // Cobertura de ramas (handles) + disparador por palabra clave.
+  const handlesBySource = new Map<string, Set<string>>();
+  for (const e of edges) {
+    if (!handlesBySource.has(e.source)) handlesBySource.set(e.source, new Set());
+    handlesBySource.get(e.source)!.add(e.sourceHandle ?? '');
+  }
+  for (const n of nodes) {
+    const d = (n.data ?? {}) as Record<string, unknown>;
+    if (n.type === 'condition') {
+      const hs = handlesBySource.get(n.id) ?? new Set<string>();
+      if (!hs.has('true')) warnings.push(`La condición «${n.id}» no tiene conectada la rama «Sí».`);
+      if (!hs.has('false')) warnings.push(`La condición «${n.id}» no tiene conectada la rama «No».`);
+    }
+    if (n.type === 'menu') {
+      const opts = Array.isArray(d.options) ? (d.options as unknown[]).length : 0;
+      const hs = handlesBySource.get(n.id) ?? new Set<string>();
+      for (let i = 0; i < opts; i++) {
+        if (!hs.has(`opt-${i}`)) warnings.push(`El menú «${n.id}»: la opción ${i + 1} no lleva a ningún nodo.`);
+      }
+    }
+    if (n.type === 'start' && d.triggerType === 'keyword' && !String(d.keyword ?? '').trim()) {
+      errors.push(`El disparador «palabra clave» (${n.id}) requiere escribir una palabra.`);
+    }
+  }
+
   return { ok: errors.length === 0, errors, warnings };
 }
 
