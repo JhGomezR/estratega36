@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { collection } from 'firebase/firestore';
-import { Loader2, ShieldAlert, CreditCard, Banknote, CheckCircle2, PlugZap, KeyRound } from 'lucide-react';
+import { Loader2, ShieldAlert, CreditCard, Banknote, CheckCircle2, PlugZap, KeyRound, Link2, Copy, ExternalLink } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useMemoFirebase } from '@/firebase';
 import { usePlatformPermissions } from '@/hooks/usePlatformPermissions';
 import { usePagedSearch } from '@/hooks/use-paged-search';
@@ -18,7 +18,7 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { getWompiAdmin, saveWompiConfig, testWompiConnection, setTenantPaymentMethod, type WompiAdminView } from './actions';
+import { getWompiAdmin, saveWompiConfig, testWompiConnection, setTenantPaymentMethod, createTenantPaymentLink, type WompiAdminView } from './actions';
 
 type WompiEnvironment = 'sandbox' | 'production';
 
@@ -124,6 +124,28 @@ export default function PaymentsPage() {
     finally { setSwitching(null); }
   };
 
+  const [linking, setLinking] = React.useState<string | null>(null);
+  const generateLink = async (t: Tenant) => {
+    setLinking(t.id);
+    try {
+      const res = await createTenantPaymentLink({ idToken: await idToken(), tenantId: t.id });
+      if (res.success && res.url) {
+        toast({ variant: 'success', title: 'Link generado', description: 'El cobro ya tiene su link de pago WOMPI.' });
+        copy(res.url);
+      } else {
+        toast({ variant: 'destructive', title: 'Error', description: res.error });
+      }
+    } catch (e: any) { toast({ variant: 'destructive', title: 'Error', description: e.message }); }
+    finally { setLinking(null); }
+  };
+
+  const copy = (url: string) => {
+    try {
+      navigator.clipboard?.writeText(url);
+      toast({ variant: 'success', title: 'Link copiado', description: 'Pégalo donde lo vayas a enviar.' });
+    } catch { /* clipboard no disponible */ }
+  };
+
   if (!canView) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 py-20 text-center text-muted-foreground">
@@ -227,12 +249,13 @@ export default function PaymentsPage() {
                     <TableHead className="min-w-[180px]">Tenant</TableHead>
                     <TableHead>Plan</TableHead>
                     <TableHead>Método actual</TableHead>
-                    <TableHead className="text-right">Cobrar por WOMPI</TableHead>
+                    <TableHead>Cobrar por WOMPI</TableHead>
+                    <TableHead className="text-right">Link de pago</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paged.total === 0 && (
-                    <TableRow><TableCell colSpan={4} className="py-10 text-center text-muted-foreground">
+                    <TableRow><TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
                       {paged.query ? 'No se encontraron tenants.' : 'Sin tenants.'}
                     </TableCell></TableRow>
                   )}
@@ -249,7 +272,7 @@ export default function PaymentsPage() {
                             <Badge variant="secondary"><Banknote className="mr-1 h-3.5 w-3.5" /> Efectivo</Badge>
                           )}
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell>
                           <div className="inline-flex items-center gap-2">
                             {switching === t.id && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
                             <Switch
@@ -259,6 +282,26 @@ export default function PaymentsPage() {
                               aria-label={`Cobrar a ${t.displayName} por WOMPI`}
                             />
                           </div>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {!isWompi ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : (
+                            <div className="inline-flex items-center gap-1">
+                              {t.wompiPaymentLink && (
+                                <>
+                                  <Button variant="ghost" size="icon" title="Copiar link" onClick={() => copy(t.wompiPaymentLink!.url)}><Copy className="h-4 w-4" /></Button>
+                                  <Button asChild variant="ghost" size="icon" title="Abrir link">
+                                    <a href={t.wompiPaymentLink.url} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" /></a>
+                                  </Button>
+                                </>
+                              )}
+                              <Button variant="outline" size="sm" onClick={() => generateLink(t)} disabled={!canEdit || linking === t.id}>
+                                {linking === t.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Link2 className="mr-2 h-4 w-4" />}
+                                {t.wompiPaymentLink ? 'Regenerar' : 'Generar'}
+                              </Button>
+                            </div>
+                          )}
                         </TableCell>
                       </TableRow>
                     );

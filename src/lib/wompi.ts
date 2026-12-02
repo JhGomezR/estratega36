@@ -99,3 +99,82 @@ export async function fetchMerchant(publicKey: string, env: WompiEnvironment): P
     acceptanceToken: data?.presigned_acceptance?.acceptance_token,
   };
 }
+
+/** URL pública (hosted checkout) que abre el cliente para pagar un link. */
+export function paymentLinkUrl(id: string): string {
+  return `https://checkout.wompi.co/l/${id}`;
+}
+
+export interface CreatePaymentLinkParams {
+  /** Nombre corto del link (lo ve el cliente). */
+  name: string;
+  /** Descripción del cobro. */
+  description: string;
+  /** Monto fijo EN CENTAVOS (COP). null = el cliente elige el monto. */
+  amountInCents: number | null;
+  /** Un solo pago aprobado (true) o reutilizable (false). */
+  singleUse?: boolean;
+  /** Referencia interna (aquí: tenantId). Máx 36 chars. */
+  sku?: string;
+  /** Vencimiento ISO 8601 (opcional). */
+  expiresAt?: string;
+  /** Redirección tras el pago (opcional). */
+  redirectUrl?: string;
+}
+
+export interface PaymentLink {
+  id: string;
+  url: string;
+  amountInCents: number | null;
+  currency: 'COP';
+}
+
+/**
+ * Crea un LINK DE PAGO en WOMPI (POST /v1/payment_links) con la llave PRIVADA.
+ * Devuelve el id y la URL pública (`checkout.wompi.co/l/{id}`). Solo servidor.
+ * El monto va SIEMPRE en centavos; `currency` siempre 'COP'.
+ */
+export async function createPaymentLink(
+  privateKey: string,
+  env: WompiEnvironment,
+  params: CreatePaymentLinkParams,
+): Promise<PaymentLink> {
+  const payload: Record<string, unknown> = {
+    name: params.name,
+    description: params.description,
+    single_use: params.singleUse ?? true,
+    collect_shipping: false,
+  };
+  if (params.amountInCents != null) {
+    payload.amount_in_cents = params.amountInCents;
+    payload.currency = 'COP';
+  }
+  if (params.sku) payload.sku = params.sku.slice(0, 36);
+  if (params.expiresAt) payload.expires_at = params.expiresAt;
+  if (params.redirectUrl) payload.redirect_url = params.redirectUrl;
+
+  let res: Response;
+  try {
+    res = await fetch(`${wompiBaseUrl(env)}/payment_links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${privateKey}` },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+    });
+  } catch (e: any) {
+    throw new WompiError(e?.message || 'No se pudo conectar con WOMPI.', 'NETWORK', 0);
+  }
+  const body = await res.json().catch(() => ({} as any));
+  if (!res.ok) {
+    const err = body?.error;
+    const message =
+      err?.reason ||
+      (err?.messages ? JSON.stringify(err.messages) : undefined) ||
+      err?.type ||
+      'No se pudo crear el link de pago.';
+    throw new WompiError(message, err?.type || `HTTP_${res.status}`, res.status);
+  }
+  const id = body?.data?.id as string | undefined;
+  if (!id) throw new WompiError('WOMPI no devolvió el id del link.', 'NO_ID', res.status);
+  return { id, url: paymentLinkUrl(id), amountInCents: params.amountInCents, currency: 'COP' };
+}

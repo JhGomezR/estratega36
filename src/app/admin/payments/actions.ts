@@ -18,7 +18,9 @@ import { adminDb } from '@/firebase/admin';
 import { requirePlatformPermission } from '@/firebase/claims';
 import { logPlatformAudit } from '@/lib/platform-audit';
 import { encryptSecret } from '@/lib/crypto';
-import { getWompiConfig, fetchMerchant, type WompiEnvironment, type WompiMerchant } from '@/lib/wompi';
+import { getWompiConfig, getWompiPrivateKey, fetchMerchant, createPaymentLink, type WompiEnvironment, type WompiMerchant } from '@/lib/wompi';
+import type { TenantBilling } from '@/lib/types';
+import { CYCLE_LABEL } from '@/lib/billing';
 
 export interface WompiAdminView {
   configured: boolean;
@@ -144,5 +146,67 @@ export async function setTenantPaymentMethod(input: {
     return { success: true };
   } catch (e: any) {
     return { success: false, error: e?.message || 'No se pudo cambiar el método de cobro.' };
+  }
+}
+
+/**
+ * Genera un LINK DE PAGO WOMPI para la mensualidad/ciclo del tenant, por el
+ * monto de su facturación. Guarda el link en el tenant (`wompiPaymentLink`) para
+ * poder reenviarlo y, más adelante, reconciliarlo desde el webhook. El tenant
+ * debe tener `paymentMethod: 'wompi'` y facturación con monto > 0.
+ */
+export async function createTenantPaymentLink(input: {
+  idToken: string;
+  tenantId: string;
+}): Promise<{ success: boolean; url?: string; error?: string }> {
+  try {
+    const caller = await requirePlatformPermission(input.idToken, 'payments:update');
+
+    const cfg = await getWompiConfig();
+    if (!cfg?.configured) {
+      return { success: false, error: 'Configura la pasarela WOMPI antes de generar links de pago.' };
+    }
+    const env: WompiEnvironment = (cfg.environment as WompiEnvironment) || 'sandbox';
+
+    const ref = adminDb.collection('tenants').doc(input.tenantId);
+    const snap = await ref.get();
+    if (!snap.exists) return { success: false, error: 'Tenant no encontrado.' };
+    const t = snap.data() as { displayName?: string; paymentMethod?: string; billing?: TenantBilling };
+
+    if (t.paymentMethod !== 'wompi') {
+      return { success: false, error: 'El tenant no cobra por WOMPI. Cambia su método de cobro primero.' };
+    }
+    const billing = t.billing;
+    if (!billing?.cycle || !billing.amount || billing.amount <= 0) {
+      return { success: false, error: 'El tenant no tiene un monto de facturación configurado.' };
+    }
+    // El monto de facturación está en pesos (COP). WOMPI cobra en centavos.
+    const amountInCents = Math.round(billing.amount * 100);
+    const cycleLabel = CYCLE_LABEL[billing.cycle];
+    const name = `Estratega 360 — ${t.displayName || input.tenantId}`;
+    const description = `Suscripción ${cycleLabel} (${t.displayName || input.tenantId})`;
+
+    const privateKey = await getWompiPrivateKey();
+    const link = await createPaymentLink(privateKey, env, {
+      name: name.slice(0, 255),
+      description: description.slice(0, 255),
+      amountInCents,
+      singleUse: true,
+      sku: input.tenantId, // referencia interna para reconciliar en el webhook
+    });
+
+    const record = {
+      id: link.id,
+      url: link.url,
+      amountInCents,
+      currency: billing.currency || 'COP',
+      createdAt: new Date().toISOString(),
+      createdByUid: caller.uid,
+    };
+    await ref.update({ wompiPaymentLink: record });
+    await logPlatformAudit(caller, 'payments:create_link', { tenantId: input.tenantId, linkId: link.id, amountInCents });
+    return { success: true, url: link.url };
+  } catch (e: any) {
+    return { success: false, error: e?.message || 'No se pudo generar el link de pago.' };
   }
 }

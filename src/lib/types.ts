@@ -492,6 +492,15 @@ export type Tenant = WithId<{
      * Ausente = 'efectivo' (backward-compat y valor por defecto al crear).
      */
     paymentMethod?: 'efectivo' | 'wompi';
+    /** Último link de pago WOMPI generado para este tenant (para reenviar / reconciliar). */
+    wompiPaymentLink?: {
+        id: string;
+        url: string;
+        amountInCents: number | null;
+        currency: string;
+        createdAt: string;
+        createdByUid: string;
+    };
     /** Named Firestore database that holds this tenant's data, e.g. "tenant-acme". */
     databaseId: string;
     ownerUid: string;
