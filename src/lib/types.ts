@@ -417,6 +417,14 @@ export type TenantPayment = WithId<{
     recordedByUid: string;
     recordedByEmail?: string;
     notes?: string;
+    /** Origen del pago: 'manual' (operador) o 'wompi' (pasarela). Ausente = manual. */
+    source?: 'manual' | 'wompi';
+    /** Id de la transacción WOMPI (si el pago vino de la pasarela). */
+    wompiTransactionId?: string;
+    /** Id del link de pago WOMPI que originó la transacción. */
+    wompiPaymentLinkId?: string;
+    /** Monto pagado en centavos reportado por la pasarela (informativo). */
+    paidAmountInCents?: number;
 }>;
 
 /** Municipio de un país en el catálogo de ubicaciones (Control Plane). */

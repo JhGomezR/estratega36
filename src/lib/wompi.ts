@@ -11,6 +11,7 @@
  * pública y obtener los tokens de aceptación.
  */
 
+import { createHash } from 'crypto';
 import { adminDb } from '@/firebase/admin';
 import { decryptSecret } from '@/lib/crypto';
 import type { WompiConfig } from '@/lib/types';
@@ -103,6 +104,50 @@ export async function fetchMerchant(publicKey: string, env: WompiEnvironment): P
 /** URL pública (hosted checkout) que abre el cliente para pagar un link. */
 export function paymentLinkUrl(id: string): string {
   return `https://checkout.wompi.co/l/${id}`;
+}
+
+/** Resuelve una ruta tipo "transaction.id" contra el objeto `data` del evento. */
+function resolvePath(data: any, path: string): unknown {
+  return path.split('.').reduce<any>((acc, key) => (acc == null ? undefined : acc[key]), data);
+}
+
+/** Comparación de hex en tiempo (casi) constante, insensible a mayúsculas. */
+function safeHexEqual(a: string, b: string): boolean {
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  if (x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+
+export interface WompiEvent {
+  event?: string;
+  data?: any;
+  timestamp?: number;
+  environment?: string;
+  signature?: { checksum?: string; properties?: string[] };
+}
+
+/**
+ * Verifica la firma de un evento WOMPI. Algoritmo oficial:
+ *   SHA256( valores(signature.properties, en orden) + timestamp + eventsSecret )
+ * y se compara (insensible a mayúsculas) con `signature.checksum`. Devuelve false
+ * si falta la firma, las propiedades o el checksum, o si no coincide.
+ */
+export function verifyEventChecksum(event: WompiEvent, eventsSecret: string): boolean {
+  const sig = event?.signature;
+  if (!sig?.checksum || !Array.isArray(sig.properties) || sig.properties.length === 0) return false;
+  const data = event?.data ?? {};
+  let concatenated = '';
+  for (const prop of sig.properties) {
+    const value = resolvePath(data, prop);
+    if (value == null) return false; // una propiedad firmada ausente invalida la firma
+    concatenated += String(value);
+  }
+  concatenated += String(event.timestamp ?? '') + eventsSecret;
+  const digest = createHash('sha256').update(concatenated, 'utf8').digest('hex');
+  return safeHexEqual(digest, sig.checksum);
 }
 
 export interface CreatePaymentLinkParams {

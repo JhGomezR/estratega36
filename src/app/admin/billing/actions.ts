@@ -10,6 +10,7 @@ import { adminDb } from '@/firebase/admin';
 import { requirePlatformPermission } from '@/firebase/claims';
 import { logPlatformAudit } from '@/lib/platform-audit';
 import { sweepOverdueTenants } from '@/lib/billing-sweep';
+import { registerTenantPayment } from '@/lib/billing-register';
 import { addCycle, planPriceFor, type BillingCycle } from '@/lib/billing';
 import type { TenantBilling, TenantPayment } from '@/lib/types';
 
@@ -25,43 +26,18 @@ export async function recordPayment(input: {
 }): Promise<{ success: boolean; error?: string }> {
   try {
     const caller = await requirePlatformPermission(input.idToken, 'billing:read');
-    const ref = adminDb.collection('tenants').doc(input.tenantId);
-    const snap = await ref.get();
-    if (!snap.exists) return { success: false, error: 'Tenant no encontrado.' };
-    const t = snap.data() as { billing?: TenantBilling; status?: string };
-    const billing = t.billing;
-    if (!billing?.cycle) return { success: false, error: 'El tenant no tiene facturación configurada.' };
-
-    const nowIso = new Date().toISOString();
-    // Base: la fecha cubierta si aún es futura, o "ahora" si ya venció.
-    const base = new Date(billing.paidThrough).getTime() > Date.now() ? billing.paidThrough : nowIso;
-    const periodEnd = addCycle(base, billing.cycle);
-
-    await ref.collection('payments').add({
-      amount: billing.amount ?? 0,
-      currency: billing.currency || 'COP',
-      cycle: billing.cycle,
-      periodStart: base,
-      periodEnd,
-      paidAt: nowIso,
+    const res = await registerTenantPayment({
+      tenantId: input.tenantId,
       recordedByUid: caller.uid,
-      ...(caller.email ? { recordedByEmail: caller.email } : {}),
-      ...(input.notes ? { notes: input.notes } : {}),
+      recordedByEmail: caller.email,
+      notes: input.notes,
+      source: 'manual',
     });
-
-    const update: Record<string, unknown> = {
-      'billing.paidThrough': periodEnd,
-      'billing.status': 'al_dia',
-      'billing.lastPaymentAt': nowIso,
-    };
-    // Un tenant suspendido por impago vuelve a activo al pagar.
-    if (t.status === 'inactive') update.status = 'active';
-    await ref.update(update);
+    if (!res.ok) return { success: false, error: res.error };
 
     await logPlatformAudit(caller, 'tenant:payment', {
       tenantId: input.tenantId,
-      amount: billing.amount ?? 0,
-      periodEnd,
+      periodEnd: res.periodEnd,
     });
     return { success: true };
   } catch (e: any) {
