@@ -35,6 +35,8 @@ const ProvisionInput = z.object({
   plan: z.string().min(1),
   /** Ciclo de facturación elegido al crear el tenant. */
   billingCycle: z.enum(['monthly', 'semiannual', 'annual']).default('monthly'),
+  /** Método de cobro: efectivo (registro manual) o wompi (pasarela). Default efectivo. */
+  paymentMethod: z.enum(['efectivo', 'wompi']).default('efectivo'),
   /** Firestore location for the new database (must match project constraints). */
   locationId: z.string().min(2),
   adminEmail: z.string().email(),
@@ -150,6 +152,7 @@ export async function provisionTenant(
     ...(typeof maxSmsPerMonth === 'number' ? { maxSmsPerMonth } : {}),
     ...(typeof maxWhatsappPerMonth === 'number' ? { maxWhatsappPerMonth } : {}),
     billing,
+    paymentMethod: parsed.paymentMethod,
     databaseId,
     ownerUid: '',
     createdAt,

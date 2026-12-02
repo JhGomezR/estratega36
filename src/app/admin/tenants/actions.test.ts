@@ -44,6 +44,7 @@ const VALID = {
   companyName: 'Acme Inc',
   plan: 'estratega' as const,
   billingCycle: 'monthly' as const,
+  paymentMethod: 'efectivo' as const,
   locationId: 'nam5',
   adminEmail: 'admin@acme.com',
   adminPassword: 'sup3rsecret',

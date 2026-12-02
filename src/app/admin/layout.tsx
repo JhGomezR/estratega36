@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Loader2, Building2, Users, ShieldCheck, BarChart3, Image as ImageIcon, Package, Bell, ScrollText, CircleDollarSign, Settings, MapPin, MessageSquare, MessageCircle, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Loader2, Building2, Users, ShieldCheck, BarChart3, Image as ImageIcon, Package, Bell, ScrollText, CircleDollarSign, CreditCard, Settings, MapPin, MessageSquare, MessageCircle, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useDoc, useMemoFirebase, usePlatformClaims, useTenantResolution } from '@/firebase';
 import { usePlatformPermissions } from '@/hooks/usePlatformPermissions';
 import { signOut } from 'firebase/auth';
@@ -25,6 +25,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { href: '/admin/billing', label: 'Facturación', icon: CircleDollarSign, perm: 'billing:read' },
       { href: '/admin/messaging', label: 'Mensajería', icon: MessageSquare, perm: 'messaging:read' },
       { href: '/admin/notifications', label: 'Notificaciones', icon: Bell, perm: 'notification:read' },
+      { href: '/admin/payments', label: 'Pasarela de pago', icon: CreditCard, perm: 'payments:read' },
       { href: '/admin/plans', label: 'Planes', icon: Package, perm: 'plan:read' },
       { href: '/admin/tenants', label: 'Tenants', icon: Building2, perm: 'tenant:read' },
       { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle, perm: 'whatsapp:read' },

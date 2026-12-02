@@ -39,7 +39,8 @@ const DEFAULT_LOCATION_ID = 'us-central1';
 
 const EMPTY_CREATE = {
   displayName: '', companyName: '', city: '', plan: '', billingCycle: 'monthly',
-  locationId: DEFAULT_LOCATION_ID, adminEmail: '', adminPassword: '', adminFullName: '',
+  paymentMethod: 'efectivo', locationId: DEFAULT_LOCATION_ID,
+  adminEmail: '', adminPassword: '', adminFullName: '',
 };
 
 export default function TenantsPage() {
@@ -84,7 +85,7 @@ export default function TenantsPage() {
   const handleCreate = async () => {
     setSubmitting(true);
     try {
-      const res = await provisionTenant({ idToken: await idToken(), ...form, plan: form.plan as any, billingCycle: form.billingCycle as any });
+      const res = await provisionTenant({ idToken: await idToken(), ...form, plan: form.plan as any, billingCycle: form.billingCycle as any, paymentMethod: form.paymentMethod as any });
       if (res.success) {
         toast({ title: 'Tenant creado', description: `Aprovisionado "${res.tenantId}".` });
         setCreateOpen(false);
@@ -341,6 +342,21 @@ export default function TenantsPage() {
                   <SelectItem value="annual">Anual</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="col-span-2 rounded-lg border bg-muted/30 p-3">
+              <label className="flex items-start gap-3 text-sm">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={form.paymentMethod === 'wompi'}
+                  onCheckedChange={(v) => setForm({ ...form, paymentMethod: v === true ? 'wompi' : 'efectivo' })}
+                />
+                <span>
+                  <span className="font-medium">Cobrar por pasarela digital (WOMPI)</span>
+                  <span className="block text-xs text-muted-foreground">
+                    Por defecto el cobro es en <strong>efectivo</strong> (registro manual). Actívalo para cobrar por la pasarela WOMPI. Podrás cambiarlo luego en «Pasarela de pago».
+                  </span>
+                </span>
+              </label>
             </div>
             <div className="space-y-1">
               <Label>Ubicación Firestore</Label>

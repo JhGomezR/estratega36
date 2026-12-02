@@ -234,6 +234,31 @@ export type InalambriaConfig = {
   verifiedAt?: string;
 };
 
+/**
+ * Configuración GLOBAL de la pasarela de pago WOMPI (cuenta única de la
+ * plataforma). Vive en `(default)/integrations/wompi`. Los secretos se guardan
+ * CIFRADOS en reposo (AES-256-GCM) y NUNCA viajan al cliente. La llave pública
+ * de WOMPI no es secreta (se usa en el checkout), por eso se guarda en claro.
+ */
+export type WompiConfig = {
+  configured?: boolean;
+  /** Entorno activo: pruebas (sandbox) o producción. */
+  environment?: 'sandbox' | 'production';
+  /** Llave pública (pub_test_… / pub_prod_…). NO es secreta. */
+  publicKey?: string;
+  /** Llave privada CIFRADA (prv_…). Solo servidor. */
+  privateKeyCipher?: string;
+  privateKeyLast4?: string;
+  /** Secreto de eventos CIFRADO (firma de webhooks). Solo servidor. */
+  eventsSecretCipher?: string;
+  eventsSecretLast4?: string;
+  /** Secreto de integridad CIFRADO (firma del checkout). Solo servidor. */
+  integritySecretCipher?: string;
+  integritySecretLast4?: string;
+  /** Última verificación de conexión (ISO). */
+  verifiedAt?: string;
+};
+
 export type SmsMessageType = 'immediate' | 'scheduled';
 export type SmsMessageStatus = 'queued' | 'processing' | 'sent' | 'failed' | 'cancelled';
 
@@ -460,6 +485,13 @@ export type Tenant = WithId<{
     maxWhatsappPerMonth?: number;
     /** Facturación denormalizada (ciclo, monto, cobertura, estado). */
     billing?: TenantBilling;
+    /**
+     * Método de cobro del tenant:
+     *  - 'efectivo': el operador registra el pago a mano (comportamiento actual).
+     *  - 'wompi': cobro por pasarela digital WOMPI.
+     * Ausente = 'efectivo' (backward-compat y valor por defecto al crear).
+     */
+    paymentMethod?: 'efectivo' | 'wompi';
     /** Named Firestore database that holds this tenant's data, e.g. "tenant-acme". */
     databaseId: string;
     ownerUid: string;
@@ -484,6 +516,8 @@ export const platformPermissionGroups: Record<string, readonly string[]> = {
     audit: ["read"],
     /** Facturación/cobros de tenants (ver estado, registrar pagos, suspender). */
     billing: ["read"],
+    /** Pasarela de pago (WOMPI): configurar la integración y el método de cobro por tenant. */
+    payments: ["read", "update"],
     /** Branding de la plataforma (logo, favicon, imagen de login). */
     branding: ["update"],
     /** Configuración de la plataforma (facturación automática, etc.). */
