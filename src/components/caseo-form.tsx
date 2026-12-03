@@ -16,7 +16,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, MapPin } from "lucide-react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Search, MapPin, ChevronsUpDown, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 
 export interface CaseoFormValues {
   name: string;
@@ -60,9 +66,24 @@ export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: 
   );
   const [radius, setRadius] = React.useState<number>(caseo?.area?.radiusMeters ?? 500);
   const [voterSearch, setVoterSearch] = React.useState("");
+  const [userSearch, setUserSearch] = React.useState("");
+  const [assignOpen, setAssignOpen] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
   const activeUsers = React.useMemo(() => users.filter((u) => u.status === "activo"), [users]);
+
+  const filteredUsers = React.useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return activeUsers;
+    return activeUsers.filter((u) =>
+      `${u.firstName} ${u.lastName}`.toLowerCase().includes(q)
+    );
+  }, [activeUsers, userSearch]);
+
+  const selectedUsers = React.useMemo(
+    () => activeUsers.filter((u) => assignedToIds.includes(u.id)),
+    [activeUsers, assignedToIds]
+  );
   const activeVoters = React.useMemo(() => voters.filter((v) => v.status === "activo"), [voters]);
 
   const filteredVoters = React.useMemo(() => {
@@ -172,22 +193,75 @@ export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: 
               </SelectContent>
             </Select>
           ) : (
-            <ScrollArea className="h-36 rounded-md border p-2">
-              <div className="space-y-2">
-                {activeUsers.length === 0 && (
-                  <p className="text-sm text-muted-foreground">No hay usuarios activos.</p>
-                )}
-                {activeUsers.map((u) => (
-                  <label key={u.id} className="flex cursor-pointer items-center gap-2 text-sm">
-                    <Checkbox
-                      checked={assignedToIds.includes(u.id)}
-                      onCheckedChange={() => toggleUser(u.id)}
+            <Popover open={assignOpen} onOpenChange={setAssignOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  role="combobox"
+                  aria-expanded={assignOpen}
+                  className="w-full justify-between font-normal"
+                >
+                  <span className="truncate text-left">
+                    {assignedToIds.length === 0
+                      ? "Selecciona usuarios..."
+                      : `${assignedToIds.length} usuario(s) seleccionado(s)`}
+                  </span>
+                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                <div className="border-b p-2">
+                  <div className="relative">
+                    <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      className="h-9 pl-8"
+                      placeholder="Buscar usuario..."
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
                     />
-                    {u.firstName} {u.lastName}
-                  </label>
-                ))}
-              </div>
-            </ScrollArea>
+                  </div>
+                </div>
+                <ScrollArea className="max-h-56">
+                  <div className="p-1">
+                    {filteredUsers.length === 0 && (
+                      <p className="px-2 py-3 text-center text-sm text-muted-foreground">
+                        No se encontraron usuarios.
+                      </p>
+                    )}
+                    {filteredUsers.map((u) => (
+                      <label
+                        key={u.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-accent"
+                      >
+                        <Checkbox
+                          checked={assignedToIds.includes(u.id)}
+                          onCheckedChange={() => toggleUser(u.id)}
+                        />
+                        {u.firstName} {u.lastName}
+                      </label>
+                    ))}
+                  </div>
+                </ScrollArea>
+              </PopoverContent>
+            </Popover>
+          )}
+          {!isEdit && selectedUsers.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {selectedUsers.map((u) => (
+                <Badge key={u.id} variant="secondary" className="gap-1 pr-1">
+                  {u.firstName} {u.lastName}
+                  <button
+                    type="button"
+                    onClick={() => toggleUser(u.id)}
+                    className="rounded-full p-0.5 hover:bg-background/60"
+                    aria-label={`Quitar ${u.firstName} ${u.lastName}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              ))}
+            </div>
           )}
           {errors.assigned && <p className="text-sm text-destructive">{errors.assigned}</p>}
         </div>

@@ -17,7 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
-import { PlusCircle, Edit, Trash2, MapPin, Target, Scan, Loader2, Search, ChevronLeft, ChevronRight, ClipboardPlus } from "lucide-react"
+import { PlusCircle, Edit, Trash2, MapPin, Target, Scan, Loader2, Search, ChevronLeft, ChevronRight, ClipboardPlus, Route } from "lucide-react"
 import type { Caseo, CaseoStatusValue, User, Voter, CaseoHistory, ManagedList } from "@/lib/types"
 import { CaseoForm, type CaseoFormValues } from "@/components/caseo-form"
 import { CaseoMap } from "@/components/caseo-map"
@@ -296,7 +296,9 @@ export default function CaseoPage() {
     return `${user.firstName.charAt(0)}${user.lastName.charAt(0)}`
   }
 
-  const isLoading = caseosLoading || usersLoading || votersLoading || listsLoading
+  const filtersActive =
+    searchQuery.length > 0 || filters.status !== "all" || filters.type !== "all";
+  const noCaseosAtAll = !caseosLoading && filteredCaseos.length === 0 && !filtersActive;
 
   return (
     <div className="flex flex-col gap-8">
@@ -391,10 +393,35 @@ export default function CaseoPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading ? (
-                [...Array(5)].map((_, i) => (
-                  <TableRow key={i}><TableCell colSpan={7} className="h-12 text-center">Cargando...</TableCell></TableRow>
-                ))
+              {caseosLoading ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="h-32 text-center">
+                    <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
+                      <Loader2 className="h-6 w-6 animate-spin" />
+                      <span className="text-sm">Cargando caseos...</span>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ) : noCaseosAtAll ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="h-64">
+                    <div className="flex flex-col items-center justify-center gap-3 text-center">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+                        <Route className="h-7 w-7 text-muted-foreground" />
+                      </div>
+                      <div>
+                        <p className="font-medium">Aún no hay caseos</p>
+                        <p className="text-sm text-muted-foreground">
+                          Crea tu primera ruta de casa a casa para asignarla a tu equipo de campo.
+                        </p>
+                      </div>
+                      <Button onClick={handleAddNew} disabled={!hasPermission('caseo:create')}>
+                        <PlusCircle className="mr-2 h-4 w-4" />
+                        Crear primer caseo
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
               ) : !paginatedCaseos || paginatedCaseos.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="h-24 text-center">No se encontraron caseos con los filtros actuales.</TableCell>
