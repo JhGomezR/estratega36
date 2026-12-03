@@ -133,7 +133,13 @@ service cloud.firestore {
     match /users/{userId} {
       allow read:   if hasPermission('user:read') || (isAuthenticated() && request.auth.uid == userId);
       allow create: if hasPermission('user:create');
-      allow update: if hasPermission('user:update') || (isAuthenticated() && request.auth.uid == userId);
+      // CN-001: la auto-edicion del propio doc NO puede cambiar `roleId`. En el
+      // modelo transitional la autorizacion se deriva del roleId guardado aqui,
+      // asi que permitir cambiarlo = escalada a admin. Un usuario puede editar su
+      // perfil, pero su rol solo lo cambia alguien con `user:update`.
+      allow update: if hasPermission('user:update')
+                     || (isAuthenticated() && request.auth.uid == userId
+                         && request.resource.data.roleId == resource.data.roleId);
       allow delete: if hasPermission('user:delete');
     }
 

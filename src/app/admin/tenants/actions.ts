@@ -25,6 +25,8 @@ import { logPlatformAudit } from '@/lib/platform-audit';
 import { logSystem } from '@/lib/central-log';
 import { addCycle, planPriceFor, isOverdue, type BillingCycle } from '@/lib/billing';
 import type { TenantStatus, TenantBilling } from '@/lib/types';
+import { adminPermissionsForModules, ALL_MODULE_KEYS } from '@/lib/role-permissions';
+import { resyncTenantRoles } from '@/firebase/role-sync';
 import { seedDemoData } from '@/lib/demo-seed';
 
 const ProvisionInput = z.object({
@@ -54,20 +56,6 @@ const DEFAULT_LISTS: Record<string, { name: string; items: string[] }> = {
   identificationTypes: { name: 'Tipos de Documento', items: ['cedula_ciudadania', 'cedula_extranjeria', 'pasaporte'] },
   campaignTypes: { name: 'Tipos de Campaña', items: ['presidencia', 'alcaldia', 'gobernacion'] },
 };
-
-const ADMIN_PERMISSIONS = [
-  'campaign:create', 'campaign:read', 'campaign:update', 'campaign:delete',
-  'voter:create', 'voter:read', 'voter:update', 'voter:delete',
-  'user:create', 'user:read', 'user:update', 'user:delete',
-  'role:create', 'role:read', 'role:update', 'role:delete',
-  'city:create', 'city:read', 'city:update', 'city:delete',
-  'task:create', 'task:read', 'task:update', 'task:delete',
-  'call:create', 'call:read', 'call:update', 'call:delete',
-  'form:create', 'form:read', 'form:update', 'form:delete',
-  // `log:read` (auditoría) es exclusivo de la administración de plataforma; los
-  // tenants no lo llevan.
-  'report:read', 'setting:update',
-];
 
 /** Reads the tenant rules template and binds it to a concrete tenant id. */
 function buildTenantRules(tenantId: string): string {
@@ -180,9 +168,14 @@ export async function provisionTenant(
     const db = getTenantDb(databaseId);
     const batch = db.batch();
 
+    // El rol fundador "Admin" lleva POR DEFECTO todos los permisos de los
+    // MÓDULOS DEL PLAN (no todo el catálogo). Si el plan aún no denormalizó
+    // módulos (backward-compat: ve todo), se usan todos los módulos conocidos.
     batch.set(db.collection('roles').doc('admin'), {
       name: 'Admin',
-      permissions: ADMIN_PERMISSIONS,
+      permissions: adminPermissionsForModules(
+        Array.isArray(planModules) ? planModules : ALL_MODULE_KEYS
+      ),
       status: 'activo',
     });
 
@@ -282,16 +275,77 @@ export async function changeTenantPlan(input: {
     // Recalcular el monto de facturación con el precio del nuevo plan para el
     // ciclo ACTUAL del tenant (sin tocar paidThrough ni el estado).
     const tenantRef = adminDb.collection('tenants').doc(input.tenantId);
-    const currentCycle = (tenantRef && (await tenantRef.get()).data() as { billing?: { cycle?: BillingCycle } } | undefined)?.billing?.cycle;
+    const tenantSnap = await tenantRef.get();
+    const tenantData = tenantSnap.data() as
+      | { billing?: { cycle?: BillingCycle }; databaseId?: string }
+      | undefined;
+    const currentCycle = tenantData?.billing?.cycle;
     const billingUpdate = currentCycle
       ? { 'billing.amount': planPriceFor(planData?.prices, currentCycle), 'billing.currency': (planData?.currency || 'COP').toUpperCase() }
       : {};
 
     await tenantRef.update({ plan: input.plan, planModules: modules, maxUsers, maxRoles, maxCampaigns, maxSmsPerMonth, maxWhatsappPerMonth, ...billingUpdate });
-    await logPlatformAudit(caller, 'tenant:change_plan', { tenantId: input.tenantId, plan: input.plan });
+
+    // Al cambiar el plan cambian los módulos: recomputar el rol Admin (set
+    // completo del nuevo plan) y PODAR los demás roles a los módulos vigentes.
+    // Best-effort: un fallo aquí no revierte el cambio de plan (ya persistido),
+    // pero se registra para remediación manual (botón "Sincronizar permisos").
+    let rolesResynced = 0;
+    const databaseId = tenantData?.databaseId;
+    if (databaseId && databaseId !== '(default)') {
+      try {
+        rolesResynced = await resyncTenantRoles(getTenantDb(databaseId), modules);
+      } catch (e: any) {
+        console.error(`changeTenantPlan: no se pudieron resync los roles de "${input.tenantId}":`, e?.message);
+      }
+    }
+
+    await logPlatformAudit(caller, 'tenant:change_plan', { tenantId: input.tenantId, plan: input.plan, rolesResynced });
     return { success: true };
   } catch (e: any) {
     return { success: false, error: e?.message || 'No se pudo cambiar el plan.' };
+  }
+}
+
+/**
+ * MIGRACIÓN / RE-SYNC: alinea los permisos de los roles de CADA tenant con los
+ * MÓDULOS DE SU PLAN (denormalizados en `planModules`). Para cada tenant:
+ *   - rol `admin` → set COMPLETO del plan (gana los módulos que faltaban, p. ej.
+ *     Comunicación → `message:*`/`whatsapp:*`, y pierde los que el plan ya no
+ *     incluye);
+ *   - demás roles → se PODAN a los módulos vigentes.
+ * Es necesaria porque los permisos NO se propagan automáticamente a roles ya
+ * creados. Es idempotente (omite escrituras no-op) y salta tenants sin base
+ * provisionada. Solo operador de plataforma.
+ *
+ * `updated` = nº de tenants con al menos un rol modificado.
+ */
+export async function syncAdminRolePermissions(input: {
+  idToken: string;
+}): Promise<{ success: boolean; updated?: number; scanned?: number; error?: string }> {
+  try {
+    const caller = await requirePlatformAdmin(input.idToken);
+    const tenantsSnap = await adminDb.collection('tenants').get();
+    let updated = 0;
+    let scanned = 0;
+    for (const tenantDoc of tenantsSnap.docs) {
+      const data = tenantDoc.data() as { databaseId?: string; planModules?: string[] } | undefined;
+      const databaseId = data?.databaseId;
+      if (!databaseId || databaseId === '(default)') continue; // sin DB provisionada
+      scanned++;
+      // Sin planModules denormalizados (backward-compat: ve todo) → todos los módulos.
+      const modules = Array.isArray(data?.planModules) ? data!.planModules : ALL_MODULE_KEYS;
+      try {
+        const changed = await resyncTenantRoles(getTenantDb(databaseId), modules);
+        if (changed > 0) updated++;
+      } catch {
+        // tenant sin DB accesible o sin roles → se omite silenciosamente
+      }
+    }
+    await logPlatformAudit(caller, 'tenant:sync_admin_permissions', { scanned, updated });
+    return { success: true, updated, scanned };
+  } catch (e: any) {
+    return { success: false, error: e?.message || 'No se pudieron sincronizar los permisos.' };
   }
 }
 

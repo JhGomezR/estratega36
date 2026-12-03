@@ -81,7 +81,10 @@ const SidebarProvider = React.forwardRef<
         } else {
           _setOpen(openState)
         }
-        document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
+        // CN-015: añade SameSite=Lax y Secure (en https) a la única cookie de la
+        // app (solo guarda abierto/cerrado del sidebar).
+        const secure = typeof window !== "undefined" && window.location.protocol === "https:" ? "; Secure" : ""
+        document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}; SameSite=Lax${secure}`
       },
       [setOpenProp, open]
     )

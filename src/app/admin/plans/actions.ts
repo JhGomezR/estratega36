@@ -6,12 +6,13 @@
  */
 
 import { z } from 'zod';
-import { adminDb } from '@/firebase/admin';
+import { adminDb, getTenantDb } from '@/firebase/admin';
 import { requirePlatformAdmin } from '@/firebase/claims';
 import { logPlatformAudit } from '@/lib/platform-audit';
 import { planPriceFor, type BillingCycle } from '@/lib/billing';
 import { slugify } from '@/lib/slug';
 import { APP_MODULES } from '@/lib/types';
+import { resyncTenantRoles } from '@/firebase/role-sync';
 
 const VALID_MODULES = APP_MODULES.map((m) => m.key) as string[];
 
@@ -100,6 +101,22 @@ export async function upsertPlan(
         batch.update(d.ref, upd);
       });
       await batch.commit();
+
+      // Cambiar los módulos del plan cambia los permisos derivados: para cada
+      // tenant afectado, recomputar el rol Admin (set completo del plan) y PODAR
+      // los demás roles a los módulos vigentes. Best-effort por tenant: un fallo
+      // no revierte la actualización del plan (ya persistida).
+      await Promise.all(
+        affected.docs.map(async (d) => {
+          const databaseId = (d.data() as { databaseId?: string })?.databaseId;
+          if (!databaseId || databaseId === '(default)') return;
+          try {
+            await resyncTenantRoles(getTenantDb(databaseId), modules);
+          } catch (e: any) {
+            console.error(`upsertPlan: no se pudieron resync los roles de "${d.id}":`, e?.message);
+          }
+        })
+      );
     }
 
     await logPlatformAudit(caller, data.planId ? 'plan:update' : 'plan:create', { planId: id, name: data.name });

@@ -25,7 +25,16 @@ function buildPool(): Pool {
   const pool = new Pool({
     connectionString,
     // Red interna de Docker (estratega_data): sin SSL. Nunca exponer a internet.
-    ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    // CN-008: si se habilita TLS (`DATABASE_SSL=true`), VALIDAR el certificado del
+    // servidor (nunca `rejectUnauthorized:false`, que anula el propósito y permite
+    // MITM). Para un CA propio/privado, proveer `DATABASE_CA_CERT` (PEM).
+    ssl:
+      process.env.DATABASE_SSL === 'true'
+        ? {
+            rejectUnauthorized: true,
+            ...(process.env.DATABASE_CA_CERT ? { ca: process.env.DATABASE_CA_CERT } : {}),
+          }
+        : undefined,
     max: Number(process.env.DATABASE_POOL_MAX ?? 10),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,

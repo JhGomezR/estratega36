@@ -3,6 +3,7 @@
 
 import { ai } from '@/ai/genkit';
 import { z } from 'zod';
+import { getCallerContext, assertCan } from '@/firebase/authz';
 
 const AnalyzeCampaignDataInputSchema = z.object({
   campaignName: z.string().describe('El nombre de la campaña.'),
@@ -85,7 +86,7 @@ const analyzeCampaignPrompt = ai.definePrompt({
     `,
 });
 
-export const analyzeCampaignData = ai.defineFlow(
+const analyzeCampaignDataFlow = ai.defineFlow(
     {
         name: 'analyzeCampaignData',
         inputSchema: AnalyzeCampaignDataInputSchema,
@@ -103,3 +104,21 @@ export const analyzeCampaignData = ai.defineFlow(
         return output;
     }
 );
+
+/**
+ * Analiza los datos de una campaña con IA. CN-004: es una Server Action
+ * (endpoint expuesto) que consume un servicio PAGO (Gemini vía genkit); por eso
+ * exige un `idToken` válido y permiso de análisis/reportes antes de gastar. Sin
+ * gate, un actor anónimo que recupere el id de la acción podría agotar la cuota
+ * de Gemini a costa de la plataforma.
+ */
+export async function analyzeCampaignData(
+    input: AnalyzeCampaignDataInput,
+    idToken: string,
+    impersonatedTenantId?: string | null
+): Promise<AnalyzeCampaignDataOutput> {
+    const ctx = await getCallerContext(idToken, impersonatedTenantId);
+    // El análisis de campaña vive bajo "Análisis IA" → grupo de permisos `report`.
+    assertCan(ctx, 'report:read');
+    return analyzeCampaignDataFlow(input);
+}

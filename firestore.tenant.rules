@@ -54,7 +54,12 @@ service cloud.firestore {
     match /users/{userId} {
       allow read:   if hasPermission('user:read') || (isTenantMember() && request.auth.uid == userId);
       allow create: if hasPermission('user:create');
-      allow update: if hasPermission('user:update') || (isTenantMember() && request.auth.uid == userId);
+      // CN-001 (defensa en profundidad): aqui la autorizacion real usa el custom
+      // claim `roleId` (no falsificable), pero igual impedimos que la auto-edicion
+      // cambie el `roleId` del propio doc, para coherencia con el modelo default.
+      allow update: if hasPermission('user:update')
+                     || (isTenantMember() && request.auth.uid == userId
+                         && request.resource.data.roleId == resource.data.roleId);
       allow delete: if hasPermission('user:delete');
     }
 

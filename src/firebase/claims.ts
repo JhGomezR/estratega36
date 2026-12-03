@@ -69,6 +69,12 @@ export async function requirePlatformAdmin(idToken: string | undefined | null): 
 }
 
 /**
+ * Nombres de rol de plataforma que conceden acceso total (match EXACTO, en
+ * minúsculas). Debe mantenerse en sincronía con `ADMIN_ROLE_NAMES` de authz.ts.
+ */
+const PLATFORM_ADMIN_ROLE_NAMES = new Set(['admin', 'super', 'super_admin', 'administrador']);
+
+/**
  * Como requirePlatformAdmin, pero además exige un permiso GRANULAR del rol de
  * plataforma del operador (RBAC). Un operador "bootstrap" sin documento de rol,
  * o con un rol super/admin, tiene acceso total (evita bloquear al fundador). El
@@ -86,7 +92,11 @@ export async function requirePlatformPermission(
   const role = roleSnap.exists ? (roleSnap.data() as { name?: string; permissions?: string[] } | undefined) : undefined;
   const name = (role?.name || '').toLowerCase();
   const perms = role?.permissions || [];
-  if (name.includes('super') || name.includes('admin') || perms.includes(permission)) return decoded;
+  // CN-003: match EXACTO del nombre de rol contra un allowlist (igual que
+  // authz.ts). Antes se usaba `name.includes('super'|'admin')`, lo que concedia
+  // acceso total de plataforma a cualquier rol cuyo nombre CONTUVIERA esas
+  // cadenas (p. ej. "Supervisor", "Administrativo", "Admin de solo lectura").
+  if (PLATFORM_ADMIN_ROLE_NAMES.has(name) || perms.includes(permission)) return decoded;
   void logSecurity({ uid: decoded.uid, email: decoded.email }, 'permission_denied', { permission });
   throw new Error('No autorizado: tu rol de plataforma no incluye este permiso.');
 }

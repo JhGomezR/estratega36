@@ -33,6 +33,8 @@ import { Lightbulb, Loader2, BarChart, TrendingUp, Target, Users, Bot, Award } f
 import { useToast } from '@/hooks/use-toast'
 import type { Campaign, Voter, City } from '@/lib/types'
 import { analyzeCampaignData, type AnalyzeCampaignDataOutput } from '@/ai/flows/analyze-campaign-data'
+import { useAuth } from '@/firebase'
+import { getImpersonatedTenantId } from '@/firebase/tenant-db'
 import { Progress } from './ui/progress'
 import { Badge } from './ui/badge'
 import { cn } from '@/lib/utils'
@@ -105,9 +107,13 @@ export function AnalysisClient({ campaigns, voters, cities, isLoading }: Analysi
   const [analysisResult, setAnalysisResult] = useState<AnalyzeCampaignDataOutput | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const { toast } = useToast();
+  const auth = useAuth();
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
+    // Valor inicial controlado: evita el warning de React de pasar el <Select>
+    // de no-controlado a controlado cuando el usuario elige una campaña.
+    defaultValues: { campaignId: '' },
   });
 
   const cityMap = useMemo(() => {
@@ -159,7 +165,9 @@ export function AnalysisClient({ campaigns, voters, cities, isLoading }: Analysi
             votersBySector,
         };
 
-      const result = await analyzeCampaignData(inputData);
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) throw new Error('Sesión no disponible. Vuelve a iniciar sesión.');
+      const result = await analyzeCampaignData(inputData, idToken, getImpersonatedTenantId());
       setAnalysisResult(result);
       toast({
         title: 'Análisis Completo',
@@ -193,7 +201,7 @@ export function AnalysisClient({ campaigns, voters, cities, isLoading }: Analysi
                     name="campaignId"
                     render={({ field }) => (
                         <FormItem>
-                            <Select onValueChange={field.onChange} defaultValue={field.value} disabled={isLoading || isGenerating}>
+                            <Select onValueChange={field.onChange} value={field.value ?? ''} disabled={isLoading || isGenerating}>
                                 <FormControl>
                                     <SelectTrigger>
                                     <SelectValue placeholder={isLoading ? "Cargando campañas..." : "Selecciona una campaña"} />

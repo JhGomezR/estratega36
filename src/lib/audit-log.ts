@@ -5,6 +5,7 @@ import { getCallerContext } from '@/firebase/authz';
 import { getLogsDb } from '@/firebase/admin';
 import { logExpiry } from '@/lib/central-log';
 import type { AuditLog } from '@/lib/types';
+import { parseClientIp } from '@/lib/client-ip';
 import { headers } from 'next/headers';
 
 /**
@@ -36,7 +37,7 @@ async function resolveGeo(ip: string): Promise<AuditLog['geo']> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEO_TIMEOUT_MS);
   try {
-    const res = await fetch(`https://ipapi.co/${ip}/json/`, { signal: controller.signal });
+    const res = await fetch(`https://ipapi.co/${encodeURIComponent(ip)}/json/`, { signal: controller.signal });
     if (!res.ok) return {};
     const data = (await res.json()) as any;
     return {
@@ -80,8 +81,9 @@ export async function logAudit(
 
     const headersList = headers();
     const userAgent = headersList.get('user-agent') || 'Unknown';
-    // This will get the proxy-forwarded IP in production, or the direct IP in local dev.
-    const ip = headersList.get('x-forwarded-for') || '127.0.0.1';
+    // IP del proxy en producción, o la directa en local. Validada (CN-011): si
+    // el header trae un valor no-IP se descarta y queda '127.0.0.1'.
+    const ip = parseClientIp(headersList.get('x-forwarded-for')) || '127.0.0.1';
 
     const logEntry = {
       // NEVER a client-supplied id: the uid comes from the verified token.

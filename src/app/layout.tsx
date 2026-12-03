@@ -7,6 +7,16 @@ import { BrandingHead } from '@/components/layout/branding-head';
 export const metadata: Metadata = {
   title: 'EstrategaCRM',
   description: 'Gestión inteligente de campañas políticas.',
+  // Icono por defecto (evita los 404 de /favicon.ico y /apple-touch-icon.png que
+  // el navegador solicita automáticamente). El branding por tenant lo sobre-
+  // escribe en caliente vía <BrandingHead>.
+  icons: {
+    icon: '/brand/estratega-mark.svg',
+    shortcut: '/brand/estratega-mark.svg',
+    apple: '/brand/estratega-mark.svg',
+  },
+  // Next sirve el manifest generado por src/app/manifest.ts en esta ruta.
+  manifest: '/manifest.webmanifest',
 };
 
 export default function RootLayout({

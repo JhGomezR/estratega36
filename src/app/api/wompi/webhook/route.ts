@@ -101,6 +101,31 @@ export async function POST(req: Request) {
       return Response.json({ ok: true, ignored: 'not_wompi' });
     }
 
+    // CN-012: verificar que el MONTO (y la moneda) de la transacción cubran el
+    // del LINK que se emitió a este tenant. El id del link, si se filtra, es
+    // adivinable/reutilizable; sin este control una transacción por un monto
+    // menor acreditaría igual un ciclo completo. Comparamos contra el monto con
+    // el que se generó el link (fuente de verdad almacenada), no contra lo que
+    // el evento "diga" que es el monto esperado.
+    const expectedCents = tenantData.wompiPaymentLink?.amountInCents ?? null;
+    if (expectedCents != null) {
+      const paidCents = typeof tx.amount_in_cents === 'number' ? tx.amount_in_cents : null;
+      const expectedCurrency = (tenantData.wompiPaymentLink?.currency || 'COP').toUpperCase();
+      const paidCurrency = (tx.currency ? String(tx.currency) : expectedCurrency).toUpperCase();
+      if (paidCents == null || paidCents < expectedCents || paidCurrency !== expectedCurrency) {
+        void logSecurity({ uid: 'system:wompi' }, 'wompi_webhook_amount_mismatch', {
+          tenantId,
+          txId: tx.id,
+          expectedCents,
+          paidCents,
+          expectedCurrency,
+          paidCurrency,
+        });
+        // No es error de servidor: 200 para no reintentar en bucle.
+        return Response.json({ ok: true, ignored: 'amount_mismatch' }, { status: 200 });
+      }
+    }
+
     const res = await registerTenantPayment({
       tenantId,
       recordedByUid: 'system:wompi',

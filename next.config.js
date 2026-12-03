@@ -13,11 +13,30 @@ const nextConfig = {
   transpilePackages: ['react-simple-maps'],
 
   // Baseline security headers (were entirely absent — DAST finding).
-  // NOTE: a strict Content-Security-Policy is intentionally NOT set here yet:
-  // it requires allow-listing Google Maps / Firebase / amCharts / image hosts
-  // and must be validated in a browser before enforcing (otherwise it breaks
-  // the app). Track CSP as a dedicated follow-up.
+  // CN-005: Content-Security-Policy. Se emite en modo REPORT-ONLY: el navegador
+  // NO bloquea nada, solo reportaria violaciones — es seguro para produccion y
+  // da defensa-en-profundidad/monitoreo sin riesgo de romper Maps/Firebase/
+  // amCharts. Tras validar en navegador que no hay violaciones de trafico
+  // legitimo, pasar a ENFORCE cambiando la clave del header a
+  // 'Content-Security-Policy' (la politica de abajo ya esta armada para ello).
   async headers() {
+    const csp = [
+      "default-src 'self'",
+      // 'unsafe-inline' es necesario para los scripts inline de Next.js (sin
+      // nonce configurado) y para Google Maps; 'unsafe-eval' lo requieren algunas
+      // libs (genkit/d3) en runtime.
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://maps.googleapis.com https://*.gstatic.com https://apis.google.com",
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://ipapi.co https://production.wompi.co https://sandbox.wompi.co https://api.inalambria.express",
+      "img-src 'self' data: blob: https://placehold.co https://images.unsplash.com https://picsum.photos https://maps.googleapis.com https://*.gstatic.com https://ipapi.co",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "frame-src 'self' https://*.google.com https://*.gstatic.com https://*.firebaseapp.com",
+      "worker-src 'self' blob:",
+      "frame-ancestors 'self'",
+      "base-uri 'self'",
+      "object-src 'none'",
+      "form-action 'self'",
+    ].join('; ');
     return [
       {
         source: '/:path*',
@@ -27,6 +46,7 @@ const nextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=()' },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+          { key: 'Content-Security-Policy-Report-Only', value: csp },
         ],
       },
     ];

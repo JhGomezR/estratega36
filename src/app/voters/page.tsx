@@ -278,7 +278,9 @@ export default function VotersPage() {
 
     try {
         const fullAddress = [data.address, data.vereda, cityName, departmentName, countryName].filter(Boolean).join(', ');
-        const geocodeResult = await geocodeAddress({ address: fullAddress });
+        const geoToken = await auth.currentUser?.getIdToken();
+        if (!geoToken) throw new Error('Sesión no disponible. Vuelve a iniciar sesión.');
+        const geocodeResult = await geocodeAddress({ address: fullAddress }, geoToken, getImpersonatedTenantId());
         let voterData: Partial<Voter> = { ...data };
 
         if (geocodeResult && geocodeResult.latitude && geocodeResult.longitude) {

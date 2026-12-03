@@ -11,6 +11,7 @@
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
+import { getCallerContext, assertCan } from '@/firebase/authz';
 
 const GeocodeAddressInputSchema = z.object({
   address: z.string().describe('The full address to geocode.'),
@@ -53,7 +54,21 @@ async function getGoogleMapsApiKey(): Promise<string> {
 }
 
 
-export async function geocodeAddress(input: GeocodeAddressInput): Promise<GeocodeAddressOutput> {
+/**
+ * Geocodifica una dirección. CN-004: es una Server Action (endpoint expuesto)
+ * que consume un servicio PAGO (Google Maps Geocoding con la llave de la
+ * plataforma); por eso exige un `idToken` válido y permiso sobre Votantes antes
+ * de gastar. Sin gate, un actor anónimo que recupere el id de la acción podría
+ * agotar la cuota a costa de la plataforma.
+ */
+export async function geocodeAddress(
+  input: GeocodeAddressInput,
+  idToken: string,
+  impersonatedTenantId?: string | null
+): Promise<GeocodeAddressOutput> {
+  const ctx = await getCallerContext(idToken, impersonatedTenantId);
+  // La geocodificación solo se usa al gestionar votantes (ver Votantes).
+  assertCan(ctx, 'voter:read');
   return geocodeAddressFlow(input);
 }
 
