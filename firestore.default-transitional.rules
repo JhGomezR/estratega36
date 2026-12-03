@@ -76,6 +76,34 @@ service cloud.firestore {
       return isPlatformAdmin() || (isAuthenticated() && roleAllows(permission));
     }
 
+    // CN-C01: valida forma/contenido de un caseo (tipos, enums, rangos, tamanos).
+    function caseoValid(d) {
+      return d.name is string && d.name.size() >= 3 && d.name.size() <= 120
+        && d.type in ['puntos', 'barrido']
+        && d.status in ['pendiente', 'en_curso', 'completada', 'desviada', 'en_pausa']
+        && d.status_caseo in ['activo', 'inactivo']
+        && d.assignedToId is string && d.assignedToId.size() > 0
+        && d.voterIds is list && d.voterIds.size() <= 1000
+        && (!('area' in d) || d.area == null || (
+             d.area.center.lat is number && d.area.center.lat >= -90 && d.area.center.lat <= 90 &&
+             d.area.center.lng is number && d.area.center.lng >= -180 && d.area.center.lng <= 180 &&
+             d.area.radiusMeters is number && d.area.radiusMeters > 0 && d.area.radiusMeters <= 50000));
+    }
+
+    // CN-C02: valida un punto del historial GPS (rango, timestamp, solo esas claves).
+    function caseoPointValid(d) {
+      return d.lat is number && d.lat >= -90 && d.lat <= 90
+        && d.lng is number && d.lng >= -180 && d.lng <= 180
+        && d.timestamp is string && d.timestamp.size() > 0
+        && d.keys().hasOnly(['lat', 'lng', 'timestamp']);
+    }
+
+    // CN-C05: archivar (activo -> inactivo) exige `caseo:delete`.
+    function caseoArchiving() {
+      return resource.data.status_caseo == 'activo'
+        && request.resource.data.status_caseo == 'inactivo';
+    }
+
     // =================================================================
     // (a) CONTROL PLANE
     // =================================================================
@@ -222,13 +250,14 @@ service cloud.firestore {
     // Caseo (casa a casa) — modulo nuevo, con sus propios permisos `caseo:*`.
     match /caseo/{caseoId} {
       allow read:   if hasPermission('caseo:read');
-      allow create: if hasPermission('caseo:create');
-      allow update: if hasPermission('caseo:update');
+      allow create: if hasPermission('caseo:create') && caseoValid(request.resource.data);
+      allow update: if caseoValid(request.resource.data)
+                     && (caseoArchiving() ? hasPermission('caseo:delete') : hasPermission('caseo:update'));
       allow delete: if hasPermission('caseo:delete');
 
       match /history/{pointId} {
         allow read:   if hasPermission('caseo:read');
-        allow create: if hasPermission('caseo:update');
+        allow create: if hasPermission('caseo:update') && caseoPointValid(request.resource.data);
         allow update, delete: if false;
       }
     }
