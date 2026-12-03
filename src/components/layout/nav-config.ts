@@ -16,6 +16,7 @@ import {
   Palette,
   Phone,
   Radio,
+  Route,
   Shield,
   Target,
   UserCog,
@@ -102,6 +103,13 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: GitFork,
         permission: "user:read",
         module: "network",
+      },
+      {
+        href: "/caseo",
+        label: "Caseo",
+        icon: Route,
+        permission: "caseo:read",
+        module: "caseo",
       },
       {
         key: "activities",

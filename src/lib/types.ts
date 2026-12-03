@@ -62,6 +62,50 @@ export type Task = WithId<{
   priority: 'normal' | 'alta' | 'urgente';
 }>;
 
+// ---------------------------------------------------------------------------
+// CASEO (casa a casa / rutas de campo). Un "caseo" es una ruta asignada a un
+// usuario del equipo: puede ser por PUNTOS (lista de votantes a visitar) o de
+// BARRIDO (un área geográfica: centro + radio). Vive en la colección `caseo`
+// de la base del tenant. El gating: módulo de plan `caseo` ∩ permisos `caseo:*`.
+// ---------------------------------------------------------------------------
+
+/** Estado operativo del caseo (progreso en campo). */
+export const CaseoStatus = ['pendiente', 'en_curso', 'completada', 'desviada', 'en_pausa'] as const;
+export type CaseoStatusValue = (typeof CaseoStatus)[number];
+
+/** Tipo de caseo: por puntos (votantes) o de barrido (área). */
+export type CaseoType = 'puntos' | 'barrido';
+
+/** Área de un caseo de barrido: círculo (centro + radio en metros). */
+export type CaseoArea = {
+  center: { lat: number; lng: number };
+  radiusMeters: number;
+};
+
+export type Caseo = WithId<{
+  name: string;
+  type: CaseoType;
+  /** Usuario del equipo al que se asigna la ruta. */
+  assignedToId: string;
+  /** ISO de asignación. */
+  assignedAt: string;
+  /** Estado operativo. */
+  status: CaseoStatusValue;
+  /** Soft-delete: 'inactivo' = archivado (oculto de la lista). */
+  status_caseo: 'activo' | 'inactivo';
+  /** Votantes a visitar (solo `type === 'puntos'`). */
+  voterIds: string[];
+  /** Área a barrer (solo `type === 'barrido'`). */
+  area?: CaseoArea;
+}>;
+
+/** Migaja GPS del recorrido del agente (para seguimiento/historial futuro). */
+export type CaseoHistory = WithId<{
+  lat: number;
+  lng: number;
+  timestamp: string;
+}>;
+
 export const CallStatus = ['pendiente', 'atendida'] as const;
 
 export type Call = WithId<{
@@ -125,6 +169,7 @@ export const permissionGroups: Record<string, readonly string[]> = {
   city: ["read", "create", "update", "delete"],
   task: ["read", "create", "update", "delete"],
   call: ["read", "create", "update", "delete"],
+  caseo: ["read", "create", "update", "delete"],
   form: ["read", "create", "update", "delete"],
   message: ["read", "create"],
   whatsapp: ["read", "create", "update"],
@@ -326,6 +371,7 @@ export const APP_MODULES = [
   { key: 'voters',               label: 'Votantes',                 group: 'Operación' },
   { key: 'voters_map',           label: 'Mapa de Votantes',         group: 'Operación' },
   { key: 'network',              label: 'Mapa de Red',              group: 'Operación' },
+  { key: 'caseo',                label: 'Caseo',                    group: 'Operación' },
   { key: 'messaging_sms',        label: 'Mensajería SMS',           group: 'Comunicación' },
   { key: 'whatsapp_automation',  label: 'WhatsApp Automatizado',    group: 'Comunicación' },
   { key: 'whatsapp_ai',          label: 'WhatsApp IA',              group: 'Comunicación' },
@@ -361,6 +407,7 @@ export const PERMISSION_GROUP_MODULES: Record<string, AppModuleKey[]> = {
   city: ['admin_cities'],
   task: ['activities_calendar', 'activities_tasks'],
   call: ['activities_calls'],
+  caseo: ['caseo'],
   form: ['admin_forms'],
   message: ['messaging_sms'],
   whatsapp: ['whatsapp_automation', 'whatsapp_ai'],

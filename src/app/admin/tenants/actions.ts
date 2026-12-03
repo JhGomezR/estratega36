@@ -350,6 +350,40 @@ export async function syncAdminRolePermissions(input: {
 }
 
 /**
+ * MIGRACIÓN: re-despliega la PLANTILLA de reglas (`firestore.tenant.rules`,
+ * con `__TENANT_ID__` sustituido) a la base dedicada de CADA tenant. Es
+ * necesaria cuando se añaden colecciones/permisos nuevos a la plantilla (p. ej.
+ * el módulo `caseo`): los tenants ya aprovisionados conservan el ruleset viejo
+ * y Firestore les deniega las colecciones nuevas hasta re-desplegar. Idempotente.
+ * Omite tenants sin base dedicada (`(default)`). Solo operador de plataforma.
+ */
+export async function redeployTenantRules(input: {
+  idToken: string;
+}): Promise<{ success: boolean; updated?: number; scanned?: number; error?: string }> {
+  try {
+    const caller = await requirePlatformAdmin(input.idToken);
+    const tenantsSnap = await adminDb.collection('tenants').get();
+    let updated = 0;
+    let scanned = 0;
+    for (const tenantDoc of tenantsSnap.docs) {
+      const databaseId = (tenantDoc.data() as { databaseId?: string } | undefined)?.databaseId;
+      if (!databaseId || databaseId === '(default)') continue; // reglas legacy van por firebase.json
+      scanned++;
+      try {
+        await deployFirestoreRules(databaseId, buildTenantRules(tenantDoc.id));
+        updated++;
+      } catch (e: any) {
+        console.error(`redeployTenantRules: fallo en "${tenantDoc.id}":`, e?.message);
+      }
+    }
+    await logPlatformAudit(caller, 'tenant:redeploy_rules', { scanned, updated });
+    return { success: true, updated, scanned };
+  } catch (e: any) {
+    return { success: false, error: e?.message || 'No se pudieron redesplegar las reglas.' };
+  }
+}
+
+/**
  * Siembra datos FICTICIOS en un tenant (presentación a clientes). Corre en el
  * servidor con el Admin SDK sobre la base dedicada del tenant. Solo operador de
  * plataforma. El `wipe` (borrar antes) SOLO se permite en tenants cuyo id

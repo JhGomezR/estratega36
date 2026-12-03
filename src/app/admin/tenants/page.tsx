@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { collection } from 'firebase/firestore';
-import { Loader2, PlusCircle, LogIn, Power, PowerOff, Palette, Trash2, Package, Pencil, Sprout, ShieldCheck } from 'lucide-react';
+import { Loader2, PlusCircle, LogIn, Power, PowerOff, Palette, Trash2, Package, Pencil, Sprout, ShieldCheck, FileCog } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useMemoFirebase } from '@/firebase';
 import { setImpersonation } from '@/firebase/tenant-db';
 import type { Tenant, Plan } from '@/lib/types';
@@ -23,7 +23,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { useActiveCities } from '@/hooks/use-active-cities';
-import { provisionTenant, setTenantStatus, updateTenantBranding, deleteTenant, changeTenantPlan, updateTenant, seedDemoTenant, syncAdminRolePermissions } from './actions';
+import { provisionTenant, setTenantStatus, updateTenantBranding, deleteTenant, changeTenantPlan, updateTenant, seedDemoTenant, syncAdminRolePermissions, redeployTenantRules } from './actions';
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   active: 'default',
@@ -205,6 +205,26 @@ export default function TenantsPage() {
     }
   };
 
+  const [redeploying, setRedeploying] = React.useState(false);
+  const handleRedeployRules = async () => {
+    setRedeploying(true);
+    try {
+      const res = await redeployTenantRules({ idToken: await idToken() });
+      if (res.success) {
+        toast({
+          title: 'Reglas redesplegadas',
+          description: `Tenants con reglas actualizadas: ${res.updated ?? 0} de ${res.scanned ?? 0}.`,
+        });
+      } else {
+        toast({ variant: 'destructive', title: 'Error', description: res.error });
+      }
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Error', description: e.message });
+    } finally {
+      setRedeploying(false);
+    }
+  };
+
   const openSeed = (t: Tenant) => { setSeedTarget(t); setSeedVoters('200'); setSeedWipe(false); };
   const handleSeed = async () => {
     if (!seedTarget) return;
@@ -243,6 +263,11 @@ export default function TenantsPage() {
             title="Re-alinea los roles de cada tenant con los módulos de su plan: el Admin recibe todos los permisos del plan (incl. Comunicación) y los demás roles se podan a los módulos vigentes. Idempotente.">
             {syncing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
             Sincronizar permisos
+          </Button>
+          <Button variant="outline" onClick={handleRedeployRules} disabled={redeploying}
+            title="Re-despliega la plantilla de reglas Firestore a cada tenant. Necesario al añadir colecciones nuevas (p. ej. el módulo Caseo) para que Firestore deje de denegarlas en tenants ya creados. Idempotente.">
+            {redeploying ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileCog className="mr-2 h-4 w-4" />}
+            Redesplegar reglas
           </Button>
           <Button onClick={() => setCreateOpen(true)}>
             <PlusCircle className="mr-2 h-4 w-4" /> Crear tenant

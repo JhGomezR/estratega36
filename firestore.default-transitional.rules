@@ -219,6 +219,20 @@ service cloud.firestore {
       allow delete: if hasPermission('voter:delete');
     }
 
+    // Caseo (casa a casa) — modulo nuevo, con sus propios permisos `caseo:*`.
+    match /caseo/{caseoId} {
+      allow read:   if hasPermission('caseo:read');
+      allow create: if hasPermission('caseo:create');
+      allow update: if hasPermission('caseo:update');
+      allow delete: if hasPermission('caseo:delete');
+
+      match /history/{pointId} {
+        allow read:   if hasPermission('caseo:read');
+        allow create: if hasPermission('caseo:update');
+        allow update, delete: if false;
+      }
+    }
+
     // Mensajeria SMS: idem, no tenia reglas. Los mensajes son inmutables una
     // vez enviados; solo se permite crear y leer.
     match /sms_messages/{messageId} {

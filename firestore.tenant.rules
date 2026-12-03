@@ -122,6 +122,22 @@ service cloud.firestore {
       allow delete: if hasPermission('call:delete');
     }
 
+    // Caseo (casa a casa / rutas de campo). El historial GPS del recorrido vive
+    // en la subcolección `history`: lo lee quien pueda leer el caseo y lo escribe
+    // quien pueda actualizarlo (el agente en campo).
+    match /caseo/{caseoId} {
+      allow read:   if hasPermission('caseo:read');
+      allow create: if hasPermission('caseo:create');
+      allow update: if hasPermission('caseo:update');
+      allow delete: if hasPermission('caseo:delete');
+
+      match /history/{pointId} {
+        allow read:   if hasPermission('caseo:read');
+        allow create: if hasPermission('caseo:update');
+        allow update, delete: if false;
+      }
+    }
+
     match /forms/{formId} {
       allow read:   if hasPermission('form:read');
       allow create: if hasPermission('form:create');
