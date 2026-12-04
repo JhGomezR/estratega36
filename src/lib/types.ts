@@ -1,5 +1,49 @@
+import type { LegalCountryCode } from '@/lib/legal/documents';
 
 export type WithId<T> = T & { id: string };
+
+/** Representante legal del cliente, capturado al crear el tenant. */
+export type TenantRepresentative = {
+    fullName: string;
+    idType: string;
+    idNumber: string;
+    phone: string;
+    email: string;
+};
+
+/**
+ * Registro de aceptación de un documento legal por el administrador del tenant.
+ * Vive en la base del tenant: `legalAcceptances/{documentId}`.
+ */
+export type LegalAcceptance = WithId<{
+    documentId: string;
+    kind: 'consentimiento' | 'contrato';
+    country: LegalCountryCode;
+    version: string;
+    acceptedByUid: string;
+    acceptedByName: string;
+    acceptedAt: string;
+}>;
+
+/**
+ * Configuración legal denormalizada en la base del tenant (`settings/legal`),
+ * legible por sus miembros. Permite al gate del cliente saber qué documentos
+ * aplican y si ya fueron aceptados, sin leer el Control Plane.
+ */
+export type TenantLegalSettings = {
+    country: LegalCountryCode;
+    companyName: string;
+    representativeName: string;
+    /** Región de datos (región del proveedor de nube). */
+    dataRegion?: string;
+    /** Versión vigente que debe aceptarse. */
+    requiredVersion: string;
+    /** Versión aceptada por el admin (si coincide con requiredVersion → al día). */
+    acceptedVersion?: string;
+    acceptedAt?: string;
+    acceptedByUid?: string;
+    acceptedByName?: string;
+};
 
 export type Voter = WithId<{
   firstName: string;
@@ -524,6 +568,21 @@ export type Tenant = WithId<{
     companyName: string;
     /** Ciudad del tenant (para el mapa de ubicaciones). */
     city?: string;
+    /** País del tenant (define los documentos legales aplicables). */
+    country?: LegalCountryCode;
+    /** Representante legal del cliente (capturado al crear el tenant). */
+    representative?: TenantRepresentative;
+    /**
+     * Estado de aceptación legal, DENORMALIZADO en el Control Plane para que el
+     * panel del operador vea qué aceptó cada tenant sin leer su base dedicada.
+     */
+    legal?: {
+        country?: LegalCountryCode;
+        requiredVersion?: string;
+        acceptedVersion?: string;
+        acceptedAt?: string;
+        acceptedByName?: string;
+    };
     /** Id del plan asignado (referencia a `(default)/plans/{plan}`). */
     plan: string;
     /**

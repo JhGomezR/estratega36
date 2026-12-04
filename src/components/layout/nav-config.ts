@@ -17,6 +17,7 @@ import {
   Phone,
   Radio,
   Route,
+  Scale,
   Shield,
   Target,
   UserCog,
@@ -224,6 +225,13 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: Palette,
         permission: "setting:update",
         module: "admin_settings",
+      },
+      // Legal: SIEMPRE visible (sin permiso ni módulo de plan). El admin acepta
+      // aquí los documentos; los demás usuarios pueden consultarlos.
+      {
+        href: "/legal",
+        label: "Legal",
+        icon: Scale,
       },
     ],
   },

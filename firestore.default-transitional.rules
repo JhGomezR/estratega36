@@ -288,9 +288,16 @@ service cloud.firestore {
      * pantalla de login sin autenticar); el resto exige 'setting:update'.
      */
     match /settings/{settingId} {
-      allow get:   if settingId == 'branding' || hasPermission('setting:update');
+      allow get:   if settingId == 'branding' || settingId == 'legal' || hasPermission('setting:update');
       allow list:  if hasPermission('setting:update');
       allow write: if hasPermission('setting:update');
+    }
+
+    // Aceptaciones legales: las ESCRIBE solo el servidor (Admin SDK, que omite
+    // reglas). Legibles por usuarios autenticados del tenant.
+    match /legalAcceptances/{docId} {
+      allow read:  if isAuthenticated();
+      allow write: if false;
     }
 
     match /lists/{listId} {

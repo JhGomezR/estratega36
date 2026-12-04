@@ -58,6 +58,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TaskForm } from "@/components/task-form"
 import { usePermissions } from "@/hooks/usePermissions"
 import { isPointInPolygon } from "@/lib/geofence"
+import { LegalNotice } from "@/components/legal/legal-notice"
 
 const statusLabels: Record<CaseoStatusValue, string> = {
   pendiente: "Pendiente",
@@ -355,6 +356,8 @@ export default function CaseoPage() {
           </SheetContent>
         </Sheet>
       </div>
+
+      <LegalNotice />
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">

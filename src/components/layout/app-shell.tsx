@@ -13,6 +13,7 @@ import { ImpersonationBanner } from "./impersonation-banner"
 import { PageBreadcrumb } from "./page-breadcrumb"
 import { moduleForPath } from "./nav-config"
 import { SidebarProvider, useSidebar } from "./sidebar-context"
+import { LegalGate } from "@/components/legal/legal-gate"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -124,6 +125,10 @@ export function AppShell({
       <AppShellLayout onLogout={onLogout} logoUrl={settings?.logoUrl}>
         {children}
       </AppShellLayout>
+
+      {/* Gate legal de primer ingreso: bloquea al admin del tenant hasta aceptar. */}
+      <LegalGate />
+
 
       <AlertDialog open={blockedModule !== null}>
         <AlertDialogContent>

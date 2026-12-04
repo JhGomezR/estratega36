@@ -38,8 +38,10 @@ const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | '
 const DEFAULT_LOCATION_ID = 'us-central1';
 
 const EMPTY_CREATE = {
-  displayName: '', companyName: '', city: '', plan: '', billingCycle: 'monthly',
+  displayName: '', companyName: '', city: '', country: 'CO', plan: '', billingCycle: 'monthly',
   paymentMethod: 'efectivo', locationId: DEFAULT_LOCATION_ID,
+  representativeFullName: '', representativeIdType: 'CC', representativeIdNumber: '',
+  representativePhone: '', representativeEmail: '',
   adminEmail: '', adminPassword: '', adminFullName: '',
 };
 
@@ -85,7 +87,7 @@ export default function TenantsPage() {
   const handleCreate = async () => {
     setSubmitting(true);
     try {
-      const res = await provisionTenant({ idToken: await idToken(), ...form, plan: form.plan as any, billingCycle: form.billingCycle as any, paymentMethod: form.paymentMethod as any });
+      const res = await provisionTenant({ idToken: await idToken(), ...form, country: form.country as any, plan: form.plan as any, billingCycle: form.billingCycle as any, paymentMethod: form.paymentMethod as any });
       if (res.success) {
         toast({ title: 'Tenant creado', description: `Aprovisionado "${res.tenantId}".` });
         setCreateOpen(false);
@@ -292,6 +294,7 @@ export default function TenantsPage() {
                   <TableHead>Plan</TableHead>
                   <TableHead>Base de datos</TableHead>
                   <TableHead>Estado</TableHead>
+                  <TableHead>Legal</TableHead>
                   <TableHead className="text-right">Acciones</TableHead>
                 </TableRow>
               </TableHeader>
@@ -304,6 +307,15 @@ export default function TenantsPage() {
                     <TableCell className="font-mono text-xs">{t.databaseId}</TableCell>
                     <TableCell>
                       <Badge variant={STATUS_VARIANT[t.status] || 'outline'} className="capitalize">{t.status}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      {t.legal?.acceptedVersion && t.legal.acceptedVersion === t.legal.requiredVersion ? (
+                        <Badge variant="default" title={`Aceptado por ${t.legal.acceptedByName || '—'}${t.legal.acceptedAt ? ' · ' + t.legal.acceptedAt.slice(0, 10) : ''}`}>Aceptado</Badge>
+                      ) : t.legal?.requiredVersion ? (
+                        <Badge variant="outline" className="text-amber-600 border-amber-300">Pendiente</Badge>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="text-right space-x-1">
                       <Button variant="ghost" size="icon" title="Editar tenant" onClick={() => openEdit(t)}>
@@ -339,7 +351,7 @@ export default function TenantsPage() {
                   </TableRow>
                 ))}
                 {(!tenants || tenants.length === 0) && (
-                  <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-8">Aún no hay tenants.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">Aún no hay tenants.</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>
@@ -371,6 +383,20 @@ export default function TenantsPage() {
                   {cityNames.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>País</Label>
+              <Select value={form.country} onValueChange={(v) => setForm({ ...form, country: v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CO">Colombia</SelectItem>
+                  <SelectItem value="MX">México</SelectItem>
+                  <SelectItem value="AR">Argentina</SelectItem>
+                  <SelectItem value="SV">El Salvador</SelectItem>
+                  <SelectItem value="GT">Guatemala</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Define los documentos legales que el admin deberá aceptar.</p>
             </div>
             <div className="space-y-1">
               <Label>Plan</Label>
@@ -411,8 +437,46 @@ export default function TenantsPage() {
               </label>
             </div>
             <div className="space-y-1">
-              <Label>Ubicación Firestore</Label>
+              <Label>Región de datos (nube)</Label>
               <Input value={form.locationId} onChange={(e) => setForm({ ...form, locationId: e.target.value })} placeholder={DEFAULT_LOCATION_ID} />
+            </div>
+
+            <div className="col-span-2 mt-2 border-t pt-3">
+              <p className="text-sm font-semibold">Representante legal del cliente</p>
+              <p className="text-xs text-muted-foreground">Acepta los documentos legales en nombre de la organización.</p>
+            </div>
+            <div className="space-y-1 col-span-2">
+              <Label>Nombre completo</Label>
+              <Input value={form.representativeFullName} onChange={(e) => setForm({ ...form, representativeFullName: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label>Tipo de documento</Label>
+              <Select value={form.representativeIdType} onValueChange={(v) => setForm({ ...form, representativeIdType: v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CC">Cédula de ciudadanía</SelectItem>
+                  <SelectItem value="CE">Cédula de extranjería</SelectItem>
+                  <SelectItem value="DNI">DNI</SelectItem>
+                  <SelectItem value="PAS">Pasaporte</SelectItem>
+                  <SelectItem value="OTRO">Otro</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Número de documento</Label>
+              <Input value={form.representativeIdNumber} onChange={(e) => setForm({ ...form, representativeIdNumber: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label>Teléfono de contacto</Label>
+              <Input value={form.representativePhone} onChange={(e) => setForm({ ...form, representativePhone: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label>Correo electrónico</Label>
+              <Input type="email" value={form.representativeEmail} onChange={(e) => setForm({ ...form, representativeEmail: e.target.value })} />
+            </div>
+
+            <div className="col-span-2 mt-2 border-t pt-3">
+              <p className="text-sm font-semibold">Usuario administrador del tenant</p>
             </div>
             <div className="space-y-1">
               <Label>Admin: nombre completo</Label>

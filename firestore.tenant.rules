@@ -189,6 +189,14 @@ service cloud.firestore {
       allow delete: if hasPermission('form:delete');
     }
 
+    // Aceptaciones legales: las ESCRIBE solo el servidor (Admin SDK, que omite
+    // reglas) desde la acción `acceptTenantLegal`, nunca el cliente. Legibles
+    // por los miembros del tenant para consultar el estado de aceptación.
+    match /legalAcceptances/{docId} {
+      allow read:  if isTenantMember();
+      allow write: if false;
+    }
+
     // Branding ahora se gestiona desde el Control Plane; aquí settings solo es
     // configuración interna del tenant, legible por sus miembros.
     match /settings/{document=**} {

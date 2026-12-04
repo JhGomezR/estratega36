@@ -28,12 +28,21 @@ import type { TenantStatus, TenantBilling } from '@/lib/types';
 import { adminPermissionsForModules, ALL_MODULE_KEYS } from '@/lib/role-permissions';
 import { resyncTenantRoles } from '@/firebase/role-sync';
 import { seedDemoData } from '@/lib/demo-seed';
+import { LEGAL_VERSION } from '@/lib/legal/documents';
 
 const ProvisionInput = z.object({
   idToken: z.string().min(1),
   displayName: z.string().min(2),
   companyName: z.string().min(2),
   city: z.string().optional(),
+  /** País del tenant: define los documentos legales que debe aceptar. */
+  country: z.enum(['CO', 'MX', 'AR', 'SV', 'GT']),
+  /** Representante legal del cliente (acepta los documentos en su nombre). */
+  representativeFullName: z.string().min(2),
+  representativeIdType: z.string().min(1),
+  representativeIdNumber: z.string().min(3),
+  representativePhone: z.string().min(5),
+  representativeEmail: z.string().email(),
   plan: z.string().min(1),
   /** Ciclo de facturación elegido al crear el tenant. */
   billingCycle: z.enum(['monthly', 'semiannual', 'annual']).default('monthly'),
@@ -132,6 +141,16 @@ export async function provisionTenant(
     displayName: parsed.displayName,
     companyName: parsed.companyName,
     ...(parsed.city ? { city: parsed.city } : {}),
+    country: parsed.country,
+    representative: {
+      fullName: parsed.representativeFullName,
+      idType: parsed.representativeIdType,
+      idNumber: parsed.representativeIdNumber,
+      phone: parsed.representativePhone,
+      email: parsed.representativeEmail,
+    },
+    // Estado legal inicial: aún sin aceptar (el admin acepta en su primer ingreso).
+    legal: { country: parsed.country, requiredVersion: LEGAL_VERSION },
     plan: parsed.plan,
     ...(Array.isArray(planModules) ? { planModules } : {}),
     ...(typeof maxUsers === 'number' ? { maxUsers } : {}),
@@ -197,6 +216,17 @@ export async function provisionTenant(
     for (const [key, value] of Object.entries(DEFAULT_LISTS)) {
       batch.set(db.collection('lists').doc(key), value);
     }
+
+    // Config legal del tenant: la lee el gate del cliente (AppShell) para saber
+    // qué documentos aplican y si ya fueron aceptados. Nace SIN aceptar.
+    batch.set(db.collection('settings').doc('legal'), {
+      country: parsed.country,
+      companyName: parsed.companyName,
+      representativeName: parsed.representativeFullName,
+      dataRegion: parsed.locationId,
+      requiredVersion: LEGAL_VERSION,
+    });
+
     await batch.commit();
 
     // 5) Bind the admin user to this tenant via custom claims.
