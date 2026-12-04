@@ -1,36 +1,45 @@
 /**
- * @fileoverview Documentos legales por país (consentimiento + contrato) que el
- * administrador del tenant debe ACEPTAR antes de poder usar la plataforma.
+ * @fileoverview Metadatos legales por país y CONTENIDO SEMILLA (v1) de los
+ * documentos que el administrador del tenant debe ACEPTAR antes de usar la
+ * plataforma.
  *
- * Los textos son PLANTILLAS: se parametrizan con la razón social del cliente, su
- * representante legal, el país y la región de datos. Viven en código para poder
- * versionarlos y auditarlos. NO sustituyen asesoría legal: cada país requiere la
- * validación de un abogado local antes de su uso comercial.
+ * A partir de esta versión, los documentos son EDITABLES y VERSIONADOS en
+ * plataforma: el contenido vivo se almacena en Firestore (Control Plane) y se
+ * replica a la base de cada tenant al publicar/activar. Este archivo solo
+ * aporta: (a) los metadatos de cada país (ley, autoridad, derechos, nota de
+ * datos sensibles) que alimentan las VARIABLES de render, y (b) el CONTENIDO
+ * SEMILLA en HTML (`SEED_LEGAL_DOCS`) con el que se inicializa el catálogo la
+ * primera vez. Tras la inicialización, la fuente de verdad es Firestore.
  *
  * Decisiones de contenido (pedidas por el dueño del producto):
  *  - Los datos tratados son de MANEJO ESPECIAL (categoría especial / sensibles):
  *    incluyen afiliación u opinión política de los titulares.
- *  - El ÚNICO responsable del tratamiento es el CLIENTE (cada tenant): decide qué
- *    ingresa, cómo lo recolecta y con qué base legal.
- *  - La recolección de datos en el módulo CASEO (casa a casa / campo) es
- *    responsabilidad EXCLUSIVA del cliente, que organiza y dirige a su equipo.
- *  - AXCYS CONSULTORÍA Y SERVICIOS DIGITALES S.A.S. actúa solo como proveedor
- *    tecnológico (encargado con rol limitado) y queda EXIMIDA de responsabilidad
- *    por el uso que el cliente dé a la plataforma y a los datos.
+ *  - El ÚNICO responsable del tratamiento es el CLIENTE (cada tenant).
+ *  - La recolección en el módulo CASEO (casa a casa) es responsabilidad
+ *    EXCLUSIVA del cliente, que organiza y dirige a su equipo de campo.
+ *  - AXCYS CONSULTORÍA Y SERVICIOS DIGITALES S.A.S. actúa solo como encargado
+ *    (proveedor tecnológico) y queda EXIMIDA de responsabilidad.
  *  - La infraestructura se apoya en proveedores de nube (Google, AWS o Azure).
  *    No se nombra el motor de base de datos específico.
+ *
+ * Los textos son PLANTILLAS: se parametrizan con variables {{...}} (ver
+ * `src/lib/legal/render.ts`) y NO sustituyen la asesoría de un abogado local.
  */
 
 /** Razón social del operador de la plataforma. */
 export const PROVIDER_LEGAL_NAME = 'AXCYS CONSULTORÍA Y SERVICIOS DIGITALES S.A.S.';
+/** Identificación tributaria del operador (dato público de la empresa). */
+export const PROVIDER_NIT = '902102510-5';
+/** Correo de contacto para asuntos de datos personales (dato público). */
+export const PROVIDER_CONTACT_EMAIL = 'legal@axcys.com.co';
 /** Nombre comercial del producto. */
 export const PRODUCT_NAME = 'Estratega 360';
 
-/** Versión vigente del paquete legal. Súbela al cambiar cualquier texto. */
-export const LEGAL_VERSION = 'v1';
-
 export type LegalCountryCode = 'CO' | 'MX' | 'AR' | 'SV' | 'GT';
 export type LegalDocKind = 'consentimiento' | 'contrato';
+
+/** Tipos de documento que componen el paquete legal de cada país. */
+export const LEGAL_DOC_KINDS: readonly LegalDocKind[] = ['consentimiento', 'contrato'];
 
 export interface LegalCountry {
   code: LegalCountryCode;
@@ -50,7 +59,7 @@ export const LEGAL_COUNTRIES: readonly LegalCountry[] = [
   {
     code: 'CO',
     name: 'Colombia',
-    law: 'Ley Estatutaria 1581 de 2012 y el Decreto 1377 de 2013 (Habeas Data)',
+    law: 'la Ley Estatutaria 1581 de 2012 y el Decreto 1377 de 2013 (Habeas Data)',
     authority: 'Superintendencia de Industria y Comercio (SIC)',
     rights: 'derechos de conocer, actualizar, rectificar y suprimir, y revocar la autorización',
     consentNote:
@@ -59,7 +68,7 @@ export const LEGAL_COUNTRIES: readonly LegalCountry[] = [
   {
     code: 'MX',
     name: 'México',
-    law: 'Ley Federal de Protección de Datos Personales en Posesión de los Particulares (vigente desde el 21 de marzo de 2025)',
+    law: 'la Ley Federal de Protección de Datos Personales en Posesión de los Particulares (vigente desde el 21 de marzo de 2025)',
     authority: 'Secretaría Anticorrupción y Buen Gobierno (órgano "Transparencia para el Pueblo")',
     rights: 'derechos ARCO (Acceso, Rectificación, Cancelación y Oposición) y la revocación del consentimiento',
     consentNote:
@@ -68,7 +77,7 @@ export const LEGAL_COUNTRIES: readonly LegalCountry[] = [
   {
     code: 'AR',
     name: 'Argentina',
-    law: 'Ley 25.326 de Protección de los Datos Personales',
+    law: 'la Ley 25.326 de Protección de los Datos Personales',
     authority: 'Agencia de Acceso a la Información Pública (AAIP)',
     rights: 'derechos de acceso, rectificación, actualización y supresión',
     consentNote:
@@ -77,7 +86,7 @@ export const LEGAL_COUNTRIES: readonly LegalCountry[] = [
   {
     code: 'SV',
     name: 'El Salvador',
-    law: 'Ley para la Protección de Datos Personales (Decreto Legislativo N.º 144 de 2024)',
+    law: 'la Ley para la Protección de Datos Personales (Decreto Legislativo N.º 144 de 2024)',
     authority: 'autoridad de control designada por la Ley de Protección de Datos Personales',
     rights: 'derechos de acceso, rectificación, cancelación, oposición y portabilidad',
     consentNote:
@@ -98,142 +107,146 @@ export function getLegalCountry(code: LegalCountryCode): LegalCountry {
   return LEGAL_COUNTRIES.find((c) => c.code === code) ?? LEGAL_COUNTRIES[0];
 }
 
-export interface LegalDocument {
-  /** Identificador estable, p. ej. "co-consentimiento-v1". */
-  id: string;
+/** docKey del catálogo en el Control Plane: `${country}-${kind}` en minúsculas. */
+export function legalCatalogKey(country: LegalCountryCode, kind: LegalDocKind): string {
+  return `${country}-${kind}`.toLowerCase();
+}
+
+/** Id del registro de aceptación en la base del tenant: `${kind}-v${version}`. */
+export function tenantAcceptanceId(kind: LegalDocKind, version: number): string {
+  return `${kind}-v${version}`;
+}
+
+/** Semilla de un documento del catálogo. */
+export interface SeedLegalDoc {
   country: LegalCountryCode;
   kind: LegalDocKind;
-  version: string;
   title: string;
-  /** Cuerpo en texto con encabezados "## ". */
-  body: string;
+  html: string;
 }
 
-export interface LegalDocParams {
-  /** Nombre visible del tenant. */
-  tenantDisplayName: string;
-  /** Razón social del cliente (responsable del tratamiento). */
-  companyName: string;
-  /** Representante legal que acepta en nombre del cliente. */
-  representativeName: string;
-  country: LegalCountryCode;
-  /** Región de datos elegida (región del proveedor de nube). */
-  dataRegion?: string;
-  /** Fecha de aceptación (se rellena al aceptar; informativa). */
-  acceptanceDate?: string;
+// ---------------------------------------------------------------------------
+// CONTENIDO SEMILLA (v1) — HTML con variables {{...}}. Mismo cuerpo base para
+// todos los países; las diferencias por país entran por variables ({{ley}},
+// {{autoridad}}, {{derechos}}, {{notaSensibles}}, {{pais}}). Tras sembrar, cada
+// país/documento se edita y versiona de forma independiente en /admin/legal.
+// ---------------------------------------------------------------------------
+
+const CONSENT_HTML_BASE = `
+<h2>1. Objeto</h2>
+<p>Este documento regula el consentimiento y la política de tratamiento de datos personales de <strong>manejo especial</strong> aplicable al uso de {{producto}} por parte de <strong>{{razonSocial}}</strong> ("el CLIENTE") en {{pais}}.</p>
+
+<h2>2. Marco legal aplicable</h2>
+<p>El tratamiento de datos personales se rige por {{ley}}. La autoridad de referencia es {{autoridad}}. Cuando corresponda por el origen del titular, se observarán además los estándares internacionales aplicables (GDPR, CCPA/CPRA, LGPD).</p>
+
+<h2>3. Definiciones</h2>
+<ul>
+<li><strong>Dato personal:</strong> información vinculada o asociable a una persona natural determinada o determinable.</li>
+<li><strong>Dato sensible / de manejo especial:</strong> aquel que afecta la intimidad o cuyo uso indebido puede generar discriminación, incluida la <strong>afiliación u opinión política</strong>.</li>
+<li><strong>Titular:</strong> persona natural cuyos datos son objeto de tratamiento.</li>
+<li><strong>Responsable:</strong> quien decide sobre la base de datos y el tratamiento. <strong>Encargado:</strong> quien trata datos por cuenta del responsable.</li>
+<li><strong>Autorización:</strong> consentimiento previo, expreso e informado del titular.</li>
+<li><strong>Tratamiento:</strong> cualquier operación sobre datos personales (recolección, almacenamiento, uso, circulación, transmisión, transferencia o supresión).</li>
+</ul>
+
+<h2>4. Principios</h2>
+<p>Los datos se tratan conforme a los principios de legalidad, finalidad, libertad, veracidad o calidad, transparencia, acceso y circulación restringida, seguridad y confidencialidad. Cuando aplique, se observan además la minimización, la limitación del plazo de conservación y la responsabilidad proactiva.</p>
+
+<h2>5. Datos de manejo especial</h2>
+<p>La información gestionada en {{producto}} puede incluir datos personales de <strong>manejo especial</strong> (categoría especial / sensibles), en particular la afiliación o la opinión política de los titulares. {{notaSensibles}} El CLIENTE reconoce esta naturaleza y se obliga a tratarlos con el estándar reforzado de seguridad y consentimiento que exige la normativa.</p>
+
+<h2>6. Roles: responsable y encargado</h2>
+<p>El <strong>CLIENTE es el RESPONSABLE</strong> del tratamiento: decide las finalidades y los medios, y define qué datos se recogen y con qué base legal. {{proveedor}}, operador de {{producto}}, actúa como <strong>ENCARGADO</strong> con un rol estrictamente limitado a operar la plataforma por instrucción del CLIENTE; no usa los datos para finalidades propias ni los mezcla con los de otros clientes.</p>
+
+<h2>7. Responsabilidad exclusiva del cliente</h2>
+<p>El CLIENTE ({{razonSocial}}) es el ÚNICO y EXCLUSIVO responsable del tratamiento de los datos que ingresa, administra o recolecta a través de {{producto}}, incluyendo:</p>
+<ul>
+<li>decidir qué datos se recogen, con qué finalidad y bajo qué base legal;</li>
+<li>obtener de cada titular la autorización previa, expresa e informada, en especial para los datos de manejo especial (políticos);</li>
+<li>garantizar la veracidad, actualización y licitud de la información;</li>
+<li>organizar y dirigir a su propio equipo de campo. En particular, la recolección mediante el módulo <strong>CASEO</strong> (trabajo casa a casa / rutas de campo) es responsabilidad EXCLUSIVA del CLIENTE, quien dispone, instruye y supervisa a las personas que la realizan;</li>
+<li>atender las solicitudes de los titulares y los requerimientos de las autoridades.</li>
+</ul>
+
+<h2>8. Exención de responsabilidad de {{proveedor}}</h2>
+<p>{{proveedor}} NO es responsable, y queda EXIMIDA de toda responsabilidad, por: el uso que el CLIENTE haga de la plataforma y de los datos; la forma, los medios y la legalidad con que el CLIENTE recolecta, carga o trata los datos (incluido el trabajo de campo del módulo Caseo); la falta de autorización de los titulares o el incumplimiento normativo por parte del CLIENTE; y las decisiones políticas, electorales o estratégicas que el CLIENTE adopte con base en la información. El CLIENTE mantendrá indemne a {{proveedor}} frente a cualquier reclamación, sanción o perjuicio derivado del incumplimiento de sus obligaciones como responsable.</p>
+
+<h2>9. Finalidades y conservación</h2>
+<p>Los datos se tratan para la gestión de campañas del CLIENTE: administración de votantes y simpatizantes, organización territorial, trabajo de campo (Caseo), comunicaciones autorizadas y análisis. El CLIENTE define los plazos de conservación según su base legal y debe suprimir o anonimizar los datos cuando cese la finalidad o se revoque la autorización, salvo deber legal de conservación.</p>
+
+<h2>10. Autorización de los titulares</h2>
+<p>El CLIENTE debe recolectar los datos con autorización previa, expresa e informada del titular, y conservar la prueba de dicha autorización. Para los datos de manejo especial es facultativo responder y se requiere consentimiento reforzado conforme a {{ley}}.</p>
+
+<h2>11. Derechos de los titulares</h2>
+<p>Los titulares podrán ejercer ante el CLIENTE sus {{derechos}}. El CLIENTE habilita y atiende los canales para su ejercicio dentro de los plazos legales; {{producto}} provee herramientas para localizar, exportar y suprimir la información de un titular a solicitud del CLIENTE.</p>
+
+<h2>12. Encargado y contacto</h2>
+<p>Encargado del tratamiento (proveedor tecnológico): {{proveedor}}, NIT ${PROVIDER_NIT}, correo ${PROVIDER_CONTACT_EMAIL}. Su actuación se limita a operar {{producto}} por cuenta e instrucciones del CLIENTE, bajo deberes de confidencialidad y seguridad.</p>
+
+<h2>13. Transferencias y transmisiones internacionales</h2>
+<p>Algunos proveedores tecnológicos pueden tratar datos fuera del país. Las transmisiones a encargados se realizan bajo contrato y con garantías adecuadas conforme a {{ley}} y a los estándares aplicables. La región de datos configurada para el CLIENTE es {{regionDatos}}.</p>
+
+<h2>14. Seguridad de la información</h2>
+<p>{{producto}} aplica medidas de seguridad apropiadas: <strong>cifrado de grado militar de la información en reposo</strong> y <strong>cifrado en tránsito (TLS)</strong> en todas las etapas, control de acceso por roles y aislamiento de la información de cada cliente. La infraestructura se apoya en proveedores de nube de reconocido prestigio (Google, Amazon Web Services —AWS— o Microsoft Azure), que cumplen estándares internacionales de seguridad.</p>
+
+<h2>15. Cambios y versión</h2>
+<p>{{proveedor}} puede actualizar estos documentos para reflejar cambios legales o de proceso. Cada cambio genera una <strong>nueva versión</strong> que se almacena, y el CLIENTE deberá <strong>aceptarla nuevamente</strong> para seguir usando la plataforma.</p>
+
+<h2>16. Aceptación</h2>
+<p>Al aceptar, {{representante}}, en representación de {{razonSocial}}, declara conocer y aceptar esta política y asumir la responsabilidad exclusiva por el tratamiento de los datos conforme a la normativa de {{pais}}{{fechaAceptacion}}.</p>
+`.trim();
+
+const CONTRACT_HTML_BASE = `
+<h2>1. Partes</h2>
+<p>Por una parte, {{proveedor}} ("EL PROVEEDOR"), NIT ${PROVIDER_NIT}, operador de la plataforma {{producto}}; por la otra, <strong>{{razonSocial}}</strong>, representada por {{representante}} ("EL CLIENTE").</p>
+
+<h2>2. Objeto del contrato</h2>
+<p>EL PROVEEDOR concede a EL CLIENTE el acceso y uso de {{producto}} como herramienta de gestión de campañas, en la modalidad de software como servicio (SaaS), según el plan contratado.</p>
+
+<h2>3. Uso aceptable</h2>
+<p>EL CLIENTE se obliga a usar la plataforma conforme a {{ley}} y a no emplearla para fines ilícitos, fraudulentos o contrarios a los derechos de terceros. EL CLIENTE es el único responsable de las cuentas de sus usuarios y de la actividad realizada bajo ellas.</p>
+
+<h2>4. Datos de manejo especial</h2>
+<p>La información tratada puede incluir datos de manejo especial (políticos). {{notaSensibles}} EL CLIENTE, como responsable, asume el estándar reforzado de consentimiento y seguridad exigido por la normativa.</p>
+
+<h2>5. Responsabilidad exclusiva del cliente</h2>
+<p>EL CLIENTE es el ÚNICO responsable del tratamiento de los datos que ingresa, administra o recolecta, incluida la recolección de campo del módulo <strong>CASEO</strong>, que organiza y dirige con su propio equipo. EL CLIENTE obtiene las autorizaciones de los titulares y garantiza la licitud de la información.</p>
+
+<h2>6. Limitación y exención de responsabilidad de {{proveedor}}</h2>
+<p>{{proveedor}} actúa como encargado con rol limitado y queda EXIMIDA de responsabilidad por el uso que EL CLIENTE dé a la plataforma y a los datos. En la máxima medida permitida por la ley, {{proveedor}} no será responsable por daños indirectos, lucro cesante, pérdida de datos imputable al CLIENTE, ni por las decisiones que EL CLIENTE adopte con la plataforma o la información. La plataforma se provee "tal cual" y "según disponibilidad", sin garantía de resultados electorales o de campaña.</p>
+
+<h2>7. Seguridad e infraestructura</h2>
+<p>{{producto}} aplica cifrado de grado militar en reposo y cifrado en tránsito (TLS), control de acceso por roles y aislamiento por cliente. La infraestructura se apoya en proveedores de nube de reconocido prestigio (Google, Amazon Web Services —AWS— o Microsoft Azure). La región de datos del CLIENTE es {{regionDatos}}.</p>
+
+<h2>8. Transferencias internacionales</h2>
+<p>Cuando proveedores tecnológicos traten datos fuera del país, se aplicarán las garantías adecuadas exigidas por {{ley}} y los estándares internacionales aplicables.</p>
+
+<h2>9. Vigencia y jurisdicción</h2>
+<p>Este contrato rige mientras EL CLIENTE mantenga una suscripción activa. Para su interpretación y cumplimiento, las partes se someten a la legislación y a los tribunales competentes de {{pais}}.</p>
+
+<h2>10. Aceptación</h2>
+<p>Al aceptar, {{representante}}, en representación de {{razonSocial}}, declara tener facultades suficientes y aceptar íntegramente los términos de este contrato{{fechaAceptacion}}.</p>
+`.trim();
+
+/** Títulos por tipo de documento. */
+export function legalDocTitle(kind: LegalDocKind, countryName: string): string {
+  return kind === 'consentimiento'
+    ? `Consentimiento y política de tratamiento de datos — ${countryName}`
+    : `Contrato de prestación de servicios — ${countryName}`;
 }
 
-export function legalDocId(country: LegalCountryCode, kind: LegalDocKind, version = LEGAL_VERSION): string {
-  return `${country}-${kind}-${version}`.toLowerCase();
-}
-
-/** Bloque común: responsabilidad exclusiva del cliente + exención de AXCYS. */
-function responsibilityClause(p: LegalDocParams): string {
-  return `## Responsabilidad exclusiva del cliente
-El CLIENTE (${p.companyName}) es el ÚNICO y EXCLUSIVO responsable del tratamiento de los datos personales que ingresa, administra o recolecta a través de ${PRODUCT_NAME}. Esto incluye, de forma enunciativa y no limitativa:
-- decidir qué datos se recogen, con qué finalidad y bajo qué base legal;
-- obtener de cada titular la autorización/consentimiento previo, expreso e informado, en especial para los datos de manejo especial (políticos);
-- garantizar la veracidad, actualización y licitud de la información;
-- organizar y dirigir a su propio equipo de campo. En particular, la recolección de datos mediante el módulo CASEO (trabajo casa a casa / rutas de campo) es responsabilidad EXCLUSIVA del CLIENTE, quien dispone, instruye y supervisa a las personas que realizan dicha labor;
-- atender las solicitudes de los titulares y los requerimientos de las autoridades.
-
-## Exención de responsabilidad de ${PROVIDER_LEGAL_NAME}
-${PROVIDER_LEGAL_NAME} actúa únicamente como proveedor de la herramienta tecnológica (${PRODUCT_NAME}) y, cuando corresponda, como encargado del tratamiento con un rol estrictamente limitado a operar la plataforma por instrucción del CLIENTE. En consecuencia, ${PROVIDER_LEGAL_NAME} NO es responsable, y queda EXIMIDA de toda responsabilidad, por:
-- el uso que el CLIENTE haga de la plataforma y de los datos;
-- la forma, los medios y la legalidad con que el CLIENTE recolecta, carga o trata los datos (incluido el trabajo de campo del módulo Caseo);
-- la falta de autorización de los titulares o el incumplimiento de la normativa aplicable por parte del CLIENTE;
-- las decisiones políticas, electorales o estratégicas que el CLIENTE adopte con base en la información.
-
-El CLIENTE mantendrá indemne a ${PROVIDER_LEGAL_NAME} frente a cualquier reclamación, sanción o perjuicio derivado del incumplimiento de las obligaciones que le corresponden como responsable del tratamiento.`;
-}
-
-/** Bloque común: naturaleza de manejo especial de los datos. */
-function specialDataClause(c: LegalCountry): string {
-  return `## Datos de manejo especial
-La información gestionada en ${PRODUCT_NAME} puede incluir datos personales de MANEJO ESPECIAL (categoría especial / sensibles), en particular la afiliación o la opinión política de los titulares. ${c.consentNote} El CLIENTE reconoce esta naturaleza y se obliga a tratar dichos datos con el estándar reforzado de seguridad y consentimiento que exige la normativa.`;
-}
-
-/** Bloque común: seguridad e infraestructura (sin nombrar el motor de BD). */
-function securityClause(p: LegalDocParams): string {
-  const region = p.dataRegion ? ` La región de datos seleccionada para este cliente es "${p.dataRegion}".` : '';
-  return `## Seguridad e infraestructura
-${PRODUCT_NAME} aplica medidas de seguridad apropiadas: cifrado de grado militar de la información en reposo y cifrado en tránsito (TLS) en todas las etapas, control de acceso por roles y aislamiento de la información de cada cliente. La infraestructura se apoya en proveedores de servicios de nube de reconocido prestigio (Google, Amazon Web Services —AWS— o Microsoft Azure), que cumplen estándares internacionales de seguridad.${region}`;
-}
-
-function consentDocument(p: LegalDocParams, c: LegalCountry): LegalDocument {
-  const body = `## Objeto
-Este documento regula el consentimiento y la política de tratamiento de datos personales de manejo especial aplicable al uso de ${PRODUCT_NAME} por parte de ${p.companyName} ("el CLIENTE") en ${c.name}.
-
-## Marco legal aplicable
-El tratamiento de datos personales se rige por ${c.law}. La autoridad de referencia es ${c.authority}.
-
-${specialDataClause(c)}
-
-## Roles
-El CLIENTE es el RESPONSABLE del tratamiento. ${PROVIDER_LEGAL_NAME}, operador de ${PRODUCT_NAME}, actúa como ENCARGADO con un rol limitado a la operación técnica de la plataforma siguiendo las instrucciones del CLIENTE.
-
-${responsibilityClause(p)}
-
-## Derechos de los titulares
-Los titulares podrán ejercer ante el CLIENTE sus ${c.rights}. El CLIENTE es quien debe habilitar y atender los canales para el ejercicio de estos derechos; ${PRODUCT_NAME} provee herramientas para localizar, exportar y suprimir la información de un titular a solicitud del CLIENTE.
-
-${securityClause(p)}
-
-## Aceptación
-Al aceptar, ${p.representativeName}, en representación de ${p.companyName}, declara conocer y aceptar esta política, y asumir la responsabilidad exclusiva por el tratamiento de los datos conforme a la normativa de ${c.name}.`;
-
-  return {
-    id: legalDocId(c.code, 'consentimiento'),
+/** Catálogo semilla: 2 documentos por cada país (10 en total). */
+export const SEED_LEGAL_DOCS: readonly SeedLegalDoc[] = LEGAL_COUNTRIES.flatMap((c) => [
+  {
     country: c.code,
-    kind: 'consentimiento',
-    version: LEGAL_VERSION,
-    title: `Consentimiento y política de tratamiento de datos — ${c.name}`,
-    body,
-  };
-}
-
-function contractDocument(p: LegalDocParams, c: LegalCountry): LegalDocument {
-  const body = `## Partes
-Por una parte, ${PROVIDER_LEGAL_NAME} ("EL PROVEEDOR"), operador de la plataforma ${PRODUCT_NAME}; por la otra, ${p.companyName}, representada por ${p.representativeName} ("EL CLIENTE").
-
-## Objeto del contrato
-EL PROVEEDOR concede a EL CLIENTE el acceso y uso de ${PRODUCT_NAME} como herramienta de gestión de campañas, en la modalidad de software como servicio (SaaS), según el plan contratado.
-
-## Uso aceptable
-EL CLIENTE se obliga a usar la plataforma conforme a la ley de ${c.name} (${c.law}) y a no emplearla para fines ilícitos, fraudulentos o contrarios a los derechos de terceros. EL CLIENTE es el único responsable de las cuentas de sus usuarios y de la actividad realizada bajo ellas.
-
-${specialDataClause(c)}
-
-${responsibilityClause(p)}
-
-${securityClause(p)}
-
-## Limitación de responsabilidad
-En la máxima medida permitida por la ley, ${PROVIDER_LEGAL_NAME} no será responsable por daños indirectos, lucro cesante, pérdida de datos imputable al CLIENTE, ni por el uso o las decisiones que EL CLIENTE adopte con la plataforma o la información. La plataforma se provee "tal cual" y "según disponibilidad", sin garantía de resultados electorales o de campaña.
-
-## Vigencia y jurisdicción
-Este contrato rige mientras EL CLIENTE mantenga una suscripción activa. Para su interpretación y cumplimiento, las partes se someten a la legislación y a los tribunales competentes de ${c.name}.
-
-## Aceptación
-Al aceptar, ${p.representativeName}, en representación de ${p.companyName}, declara tener facultades suficientes y aceptar íntegramente los términos de este contrato${p.acceptanceDate ? ` con fecha ${p.acceptanceDate}` : ''}.`;
-
-  return {
-    id: legalDocId(c.code, 'contrato'),
+    kind: 'consentimiento' as LegalDocKind,
+    title: legalDocTitle('consentimiento', c.name),
+    html: CONSENT_HTML_BASE,
+  },
+  {
     country: c.code,
-    kind: 'contrato',
-    version: LEGAL_VERSION,
-    title: `Contrato de prestación de servicios — ${c.name}`,
-    body,
-  };
-}
-
-/** Construye los documentos (consentimiento + contrato) para un cliente/país. */
-export function buildLegalDocuments(params: LegalDocParams): LegalDocument[] {
-  const c = getLegalCountry(params.country);
-  return [consentDocument(params, c), contractDocument(params, c)];
-}
-
-/** Ids de los documentos requeridos para un país en la versión vigente. */
-export function requiredLegalDocIds(country: LegalCountryCode, version = LEGAL_VERSION): string[] {
-  return [legalDocId(country, 'consentimiento', version), legalDocId(country, 'contrato', version)];
-}
+    kind: 'contrato' as LegalDocKind,
+    title: legalDocTitle('contrato', c.name),
+    html: CONTRACT_HTML_BASE,
+  },
+]);

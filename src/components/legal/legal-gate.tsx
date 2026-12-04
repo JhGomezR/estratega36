@@ -6,6 +6,7 @@ import { useDoc, useFirestore, useMemoFirebase, usePlatformClaims } from "@/fire
 import { usePermissions } from "@/hooks/usePermissions";
 import { ScrollText } from "lucide-react";
 import type { TenantLegalSettings } from "@/lib/types";
+import { hasRequiredLegal } from "@/lib/legal/version";
 import { LegalDocumentsPanel } from "./legal-documents-panel";
 
 /**
@@ -26,9 +27,16 @@ export function LegalGate() {
   const { data: settings, isLoading } = useDoc<TenantLegalSettings>(legalRef);
 
   const isPlatform = claims?.platformAdmin === true;
+  const hasDocs = hasRequiredLegal(settings?.requiredVersions);
+  // Pendiente de aceptar la versión vigente.
   const pending =
-    !!settings?.country && settings.acceptedVersion !== settings.requiredVersion;
-  const mustBlock = !isPlatform && isAdmin && pending && !isLoading && !permsLoading;
+    !!settings?.country && hasDocs && settings.acceptedVersion !== settings.requiredVersion;
+  // FAIL-CLOSED: si el tenant tiene legal configurado (país) pero la siembra de
+  // documentos falló (sin versiones requeridas), se bloquea igualmente para no
+  // dejar pasar al admin sin aceptar nada; el panel muestra "config no disponible".
+  const configBroken = !!settings?.country && !hasDocs;
+  const mustBlock =
+    !isPlatform && isAdmin && (pending || configBroken) && !isLoading && !permsLoading;
 
   if (!mustBlock) return null;
 

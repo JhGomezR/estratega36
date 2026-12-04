@@ -28,7 +28,7 @@ import type { TenantStatus, TenantBilling } from '@/lib/types';
 import { adminPermissionsForModules, ALL_MODULE_KEYS } from '@/lib/role-permissions';
 import { resyncTenantRoles } from '@/firebase/role-sync';
 import { seedDemoData } from '@/lib/demo-seed';
-import { LEGAL_VERSION } from '@/lib/legal/documents';
+import { seedTenantLegalFromCatalog } from '@/lib/legal/catalog-sync';
 
 const ProvisionInput = z.object({
   idToken: z.string().min(1),
@@ -149,8 +149,9 @@ export async function provisionTenant(
       phone: parsed.representativePhone,
       email: parsed.representativeEmail,
     },
-    // Estado legal inicial: aún sin aceptar (el admin acepta en su primer ingreso).
-    legal: { country: parsed.country, requiredVersion: LEGAL_VERSION },
+    // Estado legal inicial (las versiones requeridas se fijan tras sembrar el
+    // catálogo, más abajo). Aún sin aceptar (el admin acepta en su 1er ingreso).
+    legal: { country: parsed.country },
     plan: parsed.plan,
     ...(Array.isArray(planModules) ? { planModules } : {}),
     ...(typeof maxUsers === 'number' ? { maxUsers } : {}),
@@ -224,10 +225,24 @@ export async function provisionTenant(
       companyName: parsed.companyName,
       representativeName: parsed.representativeFullName,
       dataRegion: parsed.locationId,
-      requiredVersion: LEGAL_VERSION,
     });
 
     await batch.commit();
+
+    // Sembrar los documentos legales vigentes desde el catálogo (publica v1 del
+    // país si aún no existe) y fijar las versiones requeridas + sello.
+    // Best-effort: un fallo aquí NO revierte el tenant ya creado; el operador
+    // puede activarlo luego con "Activar / configurar legal".
+    try {
+      const { requiredVersions, requiredVersion } = await seedTenantLegalFromCatalog(db, parsed.country);
+      await db.collection('settings').doc('legal').set({ requiredVersions, requiredVersion }, { merge: true });
+      await tenantRef.set(
+        { legal: { country: parsed.country, requiredVersions, requiredVersion } },
+        { merge: true }
+      );
+    } catch (e: any) {
+      console.error(`provisionTenant: no se pudo sembrar legal de "${tenantId}":`, e?.message);
+    }
 
     // 5) Bind the admin user to this tenant via custom claims.
     await setTenantClaims(userRecord.uid, tenantId, 'admin');
@@ -361,8 +376,10 @@ export async function activateTenantLegal(input: {
     const caller = await requirePlatformAdmin(input.idToken);
 
     const parsedCountry = z.enum(['CO', 'MX', 'AR', 'SV', 'GT']).parse(input.country);
+    // Validar el id del tenant (evita que un '/' resuelva otra ruta de documento).
+    const tenantId = z.string().regex(/^[a-z0-9-]+$/, 'tenantId inválido').parse(input.tenantId);
 
-    const tenantRef = adminDb.collection('tenants').doc(input.tenantId);
+    const tenantRef = adminDb.collection('tenants').doc(tenantId);
     const tenantSnap = await tenantRef.get();
     if (!tenantSnap.exists) return { success: false, error: 'El tenant no existe.' };
     const tenant = tenantSnap.data() as
@@ -387,6 +404,7 @@ export async function activateTenantLegal(input: {
           | {
               country?: string;
               dataRegion?: string;
+              acceptedVersions?: Record<string, number>;
               acceptedVersion?: string;
               acceptedAt?: string;
               acceptedByUid?: string;
@@ -395,23 +413,30 @@ export async function activateTenantLegal(input: {
           | undefined)
       : undefined;
 
-    const sameCountry = prev?.country === parsedCountry;
-    const keepAcceptance =
-      sameCountry && !!prev?.acceptedVersion && prev.acceptedVersion === LEGAL_VERSION;
-
     const companyName = tenant?.companyName || tenant?.displayName || '';
     const representativeName = tenant?.representative?.fullName || '';
 
+    // Sembrar/actualizar documentos vigentes desde el catálogo (publica v1 del
+    // país si hace falta) y fijar las versiones requeridas + sello.
+    const { requiredVersions, requiredVersion } = await seedTenantLegalFromCatalog(db, parsedCountry);
+
+    // Preservar la aceptación solo si NO cambia el país y el sello aceptado sigue
+    // coincidiendo con el requerido (misma versión); si no, se invalida.
+    const sameCountry = prev?.country === parsedCountry;
+    const keepAcceptance = sameCountry && !!prev?.acceptedVersion && prev.acceptedVersion === requiredVersion;
+
     // Escritura COMPLETA de settings/legal (no merge) para no arrastrar una
-    // aceptación obsoleta cuando cambia el país.
+    // aceptación obsoleta cuando cambia el país o la versión.
     const legalDoc: Record<string, unknown> = {
       country: parsedCountry,
       companyName,
       representativeName,
-      requiredVersion: LEGAL_VERSION,
+      requiredVersions,
+      requiredVersion,
       ...(prev?.dataRegion ? { dataRegion: prev.dataRegion } : {}),
       ...(keepAcceptance
         ? {
+            acceptedVersions: prev!.acceptedVersions,
             acceptedVersion: prev!.acceptedVersion,
             acceptedAt: prev!.acceptedAt,
             acceptedByUid: prev!.acceptedByUid,
@@ -426,9 +451,11 @@ export async function activateTenantLegal(input: {
       country: parsedCountry,
       legal: {
         country: parsedCountry,
-        requiredVersion: LEGAL_VERSION,
+        requiredVersions,
+        requiredVersion,
         ...(keepAcceptance
           ? {
+              acceptedVersions: prev!.acceptedVersions,
               acceptedVersion: prev!.acceptedVersion,
               acceptedAt: prev!.acceptedAt,
               acceptedByName: prev!.acceptedByName,

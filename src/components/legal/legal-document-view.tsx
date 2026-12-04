@@ -3,61 +3,58 @@
 import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { LegalDocument } from "@/lib/legal/documents";
+import { cn } from "@/lib/utils";
 
-/** Render ligero del cuerpo del documento (encabezados "## " y viñetas "- "). */
-export function LegalDocumentBody({ body }: { body: string }) {
-  const lines = body.split("\n");
+/** Estilos para el HTML renderizado de un documento legal (h2/h3/listas/p). */
+const LEGAL_PROSE = cn(
+  "text-sm leading-relaxed",
+  "[&_h2]:mt-4 [&_h2]:text-base [&_h2]:font-semibold [&_h2]:text-foreground",
+  "[&_h3]:mt-3 [&_h3]:font-semibold [&_h3]:text-foreground",
+  "[&_p]:my-2 [&_p]:text-muted-foreground",
+  "[&_ul]:my-2 [&_ul]:ml-5 [&_ul]:list-disc [&_ul]:text-muted-foreground",
+  "[&_ol]:my-2 [&_ol]:ml-5 [&_ol]:list-decimal [&_ol]:text-muted-foreground",
+  "[&_li]:my-1 [&_a]:text-primary [&_a]:underline [&_strong]:text-foreground [&_strong]:font-semibold"
+);
+
+/** Render del cuerpo de un documento legal a partir de HTML YA SANITIZADO. */
+export function LegalHtmlBody({ html, className }: { html: string; className?: string }) {
   return (
-    <div className="space-y-1 text-sm leading-relaxed">
-      {lines.map((line, i) => {
-        if (line.startsWith("## ")) {
-          return (
-            <h4 key={i} className="mt-3 font-semibold text-foreground">
-              {line.slice(3)}
-            </h4>
-          );
-        }
-        if (line.startsWith("- ")) {
-          return (
-            <p key={i} className="ml-4 text-muted-foreground">
-              • {line.slice(2)}
-            </p>
-          );
-        }
-        if (line.trim() === "") return <div key={i} className="h-1" />;
-        return (
-          <p key={i} className="text-muted-foreground">
-            {line}
-          </p>
-        );
-      })}
-    </div>
+    <div
+      className={cn(LEGAL_PROSE, className)}
+      // El HTML llega sanitizado por `renderLegalHtml`/`sanitizeLegalHtml`.
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
   );
 }
 
 /**
- * Tarjeta de un documento legal. `scrollHeight` controla el alto del área de
- * lectura (p. ej. "h-56" en el gate, "h-[60vh]" en el catálogo de plataforma).
+ * Tarjeta de un documento legal. `html` debe venir SANITIZADO. `scrollHeight`
+ * controla el alto del área de lectura.
  */
 export function LegalDocumentCard({
-  docu,
+  title,
+  versionLabel,
+  html,
   scrollHeight = "h-56",
 }: {
-  docu: LegalDocument;
+  title: string;
+  versionLabel?: string;
+  html: string;
   scrollHeight?: string;
 }) {
   return (
     <div className="rounded-lg border">
       <div className="flex items-center gap-2 border-b bg-muted/30 px-4 py-2">
         <FileText className="h-4 w-4 text-muted-foreground" />
-        <span className="text-sm font-medium">{docu.title}</span>
-        <Badge variant="outline" className="ml-auto text-xs">
-          {docu.version}
-        </Badge>
+        <span className="text-sm font-medium">{title}</span>
+        {versionLabel && (
+          <Badge variant="outline" className="ml-auto text-xs">
+            {versionLabel}
+          </Badge>
+        )}
       </div>
       <ScrollArea className={`${scrollHeight} px-4 py-3`}>
-        <LegalDocumentBody body={docu.body} />
+        <LegalHtmlBody html={html} />
       </ScrollArea>
     </div>
   );

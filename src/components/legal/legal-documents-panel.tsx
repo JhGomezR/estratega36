@@ -1,32 +1,28 @@
 "use client";
 
 import * as React from "react";
-import { doc } from "firebase/firestore";
-import { useAuth, useDoc, useFirestore, useMemoFirebase } from "@/firebase";
+import { collection, doc } from "firebase/firestore";
+import { useAuth, useCollection, useDoc, useFirestore, useMemoFirebase } from "@/firebase";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, ShieldCheck, AlertTriangle } from "lucide-react";
-import {
-  buildLegalDocuments,
-  getLegalCountry,
-  type LegalDocument,
-} from "@/lib/legal/documents";
+import { getLegalCountry } from "@/lib/legal/documents";
+import { renderLegalHtml } from "@/lib/legal/render";
+import { hasRequiredLegal } from "@/lib/legal/version";
 import { LegalDocumentCard } from "@/components/legal/legal-document-view";
-import type { TenantLegalSettings } from "@/lib/types";
+import type { TenantLegalSettings, TenantLegalDocument } from "@/lib/types";
 import { acceptTenantLegal } from "@/app/legal/actions";
 
+const KIND_ORDER: Record<string, number> = { consentimiento: 0, contrato: 1 };
+
 /**
- * Panel compartido por la página /legal y el gate de primer ingreso. Muestra los
- * documentos del país del tenant y, si quien mira es el admin y aún no se
- * aceptó la versión vigente, permite aceptarlos.
+ * Panel compartido por la página /legal y el gate de primer ingreso. Lee los
+ * documentos legales vigentes REPLICADOS en la base del tenant y, si quien mira
+ * es el admin y no se ha aceptado la versión vigente, permite aceptarlos.
  */
-export function LegalDocumentsPanel({
-  onAccepted,
-}: {
-  onAccepted?: () => void;
-}) {
+export function LegalDocumentsPanel({ onAccepted }: { onAccepted?: () => void }) {
   const firestore = useFirestore();
   const auth = useAuth();
   const { toast } = useToast();
@@ -38,29 +34,47 @@ export function LegalDocumentsPanel({
   );
   const { data: settings, isLoading } = useDoc<TenantLegalSettings>(legalRef);
 
+  const docsRef = useMemoFirebase(
+    () => (firestore ? collection(firestore, "legalDocuments") : null),
+    [firestore]
+  );
+  const { data: docs, isLoading: docsLoading } = useCollection<TenantLegalDocument>(docsRef);
+
   const [accepting, setAccepting] = React.useState(false);
   const [confirmChecked, setConfirmChecked] = React.useState(false);
 
-  const documents = React.useMemo<LegalDocument[]>(() => {
-    if (!settings?.country) return [];
-    return buildLegalDocuments({
-      tenantDisplayName: settings.companyName || "",
-      companyName: settings.companyName || "",
-      representativeName: settings.representativeName || "",
-      country: settings.country,
-      dataRegion: settings.dataRegion,
-    });
-  }, [settings]);
+  const sortedDocs = React.useMemo(
+    () => [...(docs || [])].sort((a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9)),
+    [docs]
+  );
+
+  const renderParams = React.useMemo(
+    () =>
+      settings?.country
+        ? {
+            companyName: settings.companyName,
+            representativeName: settings.representativeName,
+            dataRegion: settings.dataRegion,
+            country: settings.country,
+          }
+        : null,
+    [settings]
+  );
 
   const accepted =
-    !!settings?.acceptedVersion && settings.acceptedVersion === settings.requiredVersion;
+    !!settings?.acceptedVersion &&
+    !!settings?.requiredVersion &&
+    settings.acceptedVersion === settings.requiredVersion;
+
+  const hasDocs = hasRequiredLegal(settings?.requiredVersions);
 
   const handleAccept = async () => {
     setAccepting(true);
     try {
       const idToken = await auth.currentUser?.getIdToken();
       if (!idToken) throw new Error("Sesión no disponible.");
-      const res = await acceptTenantLegal({ idToken });
+      // Enviar el sello mostrado para que el servidor rechace si cambió la versión.
+      const res = await acceptTenantLegal({ idToken, expectedVersion: settings?.requiredVersion });
       if (res.success) {
         toast({ title: "Documentos aceptados", description: "Ya puedes usar la plataforma." });
         onAccepted?.();
@@ -74,7 +88,7 @@ export function LegalDocumentsPanel({
     }
   };
 
-  if (isLoading) {
+  if (isLoading || docsLoading) {
     return (
       <div className="flex items-center justify-center py-12">
         <Loader2 className="h-6 w-6 animate-spin text-primary" />
@@ -82,7 +96,7 @@ export function LegalDocumentsPanel({
     );
   }
 
-  if (!settings?.country) {
+  if (!settings?.country || !renderParams || !hasDocs) {
     return (
       <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-800">
         <AlertTriangle className="h-4 w-4" />
@@ -119,8 +133,13 @@ export function LegalDocumentsPanel({
       </div>
 
       <div className="space-y-3">
-        {documents.map((d) => (
-          <LegalDocumentCard key={d.id} docu={d} />
+        {sortedDocs.map((d) => (
+          <LegalDocumentCard
+            key={d.id}
+            title={d.title}
+            versionLabel={`v${d.version}`}
+            html={renderLegalHtml(d.html, renderParams)}
+          />
         ))}
       </div>
 

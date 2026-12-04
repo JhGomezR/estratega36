@@ -197,6 +197,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Documentos legales vigentes REPLICADOS desde el catálogo del Control Plane
+    // (por Admin SDK al publicar/activar). Solo lectura para los miembros.
+    match /legalDocuments/{kind} {
+      allow read:  if isTenantMember();
+      allow write: if false;
+    }
+
     // Branding ahora se gestiona desde el Control Plane; aquí settings solo es
     // configuración interna del tenant, legible por sus miembros.
     match /settings/{document=**} {

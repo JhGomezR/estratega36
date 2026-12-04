@@ -50,6 +50,17 @@ service cloud.firestore {
       allow read, write: if isPlatformAdmin();
     }
 
+    // Catálogo legal: editable solo por Admin SDK (server actions); legible por
+    // el operador de plataforma para el editor de /admin/legal.
+    match /legalDocuments/{docId} {
+      allow read:  if isPlatformAdmin();
+      allow write: if false;
+      match /versions/{versionId} {
+        allow read:  if isPlatformAdmin();
+        allow write: if false;
+      }
+    }
+
     // Notificaciones del sistema (FUENTE ÚNICA). El operador de plataforma tiene
     // gestión total; los tenants SOLO pueden leer las difusiones ('all') o las
     // dirigidas a su propio tenant. Las consultas del tenant usan un único

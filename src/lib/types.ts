@@ -1,4 +1,4 @@
-import type { LegalCountryCode } from '@/lib/legal/documents';
+import type { LegalCountryCode, LegalDocKind } from '@/lib/legal/documents';
 
 export type WithId<T> = T & { id: string };
 
@@ -11,15 +11,66 @@ export type TenantRepresentative = {
     email: string;
 };
 
+/** Versiones por tipo de documento (número incremental; 0 = no vigente). */
+export type LegalVersionMap = Partial<Record<LegalDocKind, number>>;
+
 /**
- * Registro de aceptación de un documento legal por el administrador del tenant.
- * Vive en la base del tenant: `legalAcceptances/{documentId}`.
+ * Catálogo editable en el Control Plane (`legalDocuments/{country}-{kind}`).
+ * Fuente de autoría: contiene el borrador en edición y la versión vigente.
+ */
+export type LegalDocumentCatalog = WithId<{
+    country: LegalCountryCode;
+    kind: LegalDocKind;
+    title: string;
+    /** Versión publicada vigente (0 = aún no publicada). */
+    currentVersion: number;
+    /** Borrador en edición (HTML con variables {{...}}). */
+    draftHtml?: string;
+    draftTitle?: string;
+    draftUpdatedAt?: string;
+    updatedByName?: string;
+}>;
+
+/**
+ * Versión inmutable publicada de un documento del catálogo
+ * (`legalDocuments/{country}-{kind}/versions/{n}`).
+ */
+export type LegalDocumentVersion = WithId<{
+    version: number;
+    title: string;
+    html: string;
+    contentHash: string;
+    publishedAt: string;
+    publishedByUid: string;
+    publishedByName: string;
+    notes?: string;
+}>;
+
+/**
+ * Documento legal vigente REPLICADO a la base del tenant
+ * (`legalDocuments/{kind}`), para que el cliente lo lea desde su propia base.
+ */
+export type TenantLegalDocument = WithId<{
+    country: LegalCountryCode;
+    kind: LegalDocKind;
+    version: number;
+    title: string;
+    html: string;
+    contentHash: string;
+    publishedAt: string;
+}>;
+
+/**
+ * Registro inmutable de aceptación de un documento por el admin del tenant.
+ * Vive en la base del tenant: `legalAcceptances/{kind}-v{version}`.
  */
 export type LegalAcceptance = WithId<{
     documentId: string;
-    kind: 'consentimiento' | 'contrato';
+    kind: LegalDocKind;
     country: LegalCountryCode;
-    version: string;
+    version: number;
+    /** Hash del contenido aceptado (valor probatorio). */
+    contentHash?: string;
     acceptedByUid: string;
     acceptedByName: string;
     acceptedAt: string;
@@ -36,9 +87,13 @@ export type TenantLegalSettings = {
     representativeName: string;
     /** Región de datos (región del proveedor de nube). */
     dataRegion?: string;
-    /** Versión vigente que debe aceptarse. */
+    /** Versiones vigentes por tipo de documento. */
+    requiredVersions?: LegalVersionMap;
+    /** Versiones aceptadas por tipo de documento. */
+    acceptedVersions?: LegalVersionMap;
+    /** Sello combinado vigente (`c@v{n}|k@v{m}`) para comparar en el gate. */
     requiredVersion: string;
-    /** Versión aceptada por el admin (si coincide con requiredVersion → al día). */
+    /** Sello combinado aceptado (si coincide con requiredVersion → al día). */
     acceptedVersion?: string;
     acceptedAt?: string;
     acceptedByUid?: string;
@@ -578,6 +633,8 @@ export type Tenant = WithId<{
      */
     legal?: {
         country?: LegalCountryCode;
+        requiredVersions?: LegalVersionMap;
+        acceptedVersions?: LegalVersionMap;
         requiredVersion?: string;
         acceptedVersion?: string;
         acceptedAt?: string;
