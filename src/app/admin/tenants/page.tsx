@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { collection } from 'firebase/firestore';
-import { Loader2, PlusCircle, LogIn, Power, PowerOff, Palette, Trash2, Package, Pencil, Sprout, ShieldCheck, FileCog } from 'lucide-react';
+import { Loader2, PlusCircle, LogIn, Power, PowerOff, Palette, Trash2, Package, Pencil, Sprout, ShieldCheck, FileCog, Scale } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useMemoFirebase } from '@/firebase';
 import { setImpersonation } from '@/firebase/tenant-db';
 import type { Tenant, Plan } from '@/lib/types';
@@ -23,7 +23,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { useActiveCities } from '@/hooks/use-active-cities';
-import { provisionTenant, setTenantStatus, updateTenantBranding, deleteTenant, changeTenantPlan, updateTenant, seedDemoTenant, syncAdminRolePermissions, redeployTenantRules } from './actions';
+import { provisionTenant, setTenantStatus, updateTenantBranding, deleteTenant, changeTenantPlan, updateTenant, seedDemoTenant, syncAdminRolePermissions, redeployTenantRules, activateTenantLegal } from './actions';
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
   active: 'default',
@@ -77,6 +77,9 @@ export default function TenantsPage() {
   const [seedVoters, setSeedVoters] = React.useState('200');
   const [seedWipe, setSeedWipe] = React.useState(false);
   const [seeding, setSeeding] = React.useState(false);
+  const [legalTarget, setLegalTarget] = React.useState<Tenant | null>(null);
+  const [legalCountry, setLegalCountry] = React.useState('CO');
+  const [activatingLegal, setActivatingLegal] = React.useState(false);
 
   const idToken = async () => {
     const t = await auth.currentUser?.getIdToken();
@@ -251,6 +254,28 @@ export default function TenantsPage() {
     }
   };
 
+  const openLegal = (t: Tenant) => {
+    setLegalTarget(t);
+    setLegalCountry(t.legal?.country || t.country || 'CO');
+  };
+  const handleActivateLegal = async () => {
+    if (!legalTarget) return;
+    setActivatingLegal(true);
+    try {
+      const res = await activateTenantLegal({ idToken: await idToken(), tenantId: legalTarget.id, country: legalCountry as any });
+      if (res.success) {
+        toast({ variant: 'success', title: 'Legal activado', description: 'El tenant ya muestra sus documentos; el admin debe aceptarlos en su primer ingreso.' });
+        setLegalTarget(null);
+      } else {
+        toast({ variant: 'destructive', title: 'Error', description: res.error });
+      }
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Error', description: e.message });
+    } finally {
+      setActivatingLegal(false);
+    }
+  };
+
   const isDemoTenant = (t: Tenant | null) => !!t && t.id.toLowerCase().includes('demo');
 
   return (
@@ -324,6 +349,9 @@ export default function TenantsPage() {
                       <Button variant="ghost" size="icon" title="Cambiar plan" onClick={() => openPlan(t)}>
                         <Package className="h-4 w-4" />
                       </Button>
+                      <Button variant="ghost" size="icon" title="Activar / configurar legal" onClick={() => openLegal(t)}>
+                        <Scale className="h-4 w-4" />
+                      </Button>
                       {isDemoTenant(t) && (
                         <Button variant="ghost" size="icon" title="Sembrar datos demo" onClick={() => openSeed(t)} disabled={t.status !== 'active'}>
                           <Sprout className="h-4 w-4" />
@@ -358,6 +386,43 @@ export default function TenantsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Activar / configurar legal (tenants existentes) */}
+      <Dialog open={!!legalTarget} onOpenChange={(o) => !o && setLegalTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Activar configuración legal</DialogTitle>
+            <DialogDescription>
+              Siembra los documentos legales de <strong>{legalTarget?.displayName || legalTarget?.companyName || legalTarget?.id}</strong> según su país. El administrador del tenant deberá aceptarlos en su primer ingreso.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <Label>País</Label>
+              <Select value={legalCountry} onValueChange={setLegalCountry}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="CO">Colombia</SelectItem>
+                  <SelectItem value="MX">México</SelectItem>
+                  <SelectItem value="AR">Argentina</SelectItem>
+                  <SelectItem value="SV">El Salvador</SelectItem>
+                  <SelectItem value="GT">Guatemala</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <p className="rounded-md border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
+              Si cambias el país de un tenant que ya había aceptado, la aceptación se invalida (los documentos aplicables cambian) y deberá aceptarse de nuevo.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLegalTarget(null)} disabled={activatingLegal}>Cancelar</Button>
+            <Button onClick={handleActivateLegal} disabled={activatingLegal}>
+              {activatingLegal && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Activar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Create tenant */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>

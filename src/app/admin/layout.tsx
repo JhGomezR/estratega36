@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Loader2, Building2, Users, ShieldCheck, BarChart3, Image as ImageIcon, Package, Bell, ScrollText, CircleDollarSign, CreditCard, Settings, MapPin, MessageSquare, MessageCircle, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Loader2, Building2, Users, ShieldCheck, BarChart3, Image as ImageIcon, Package, Bell, ScrollText, CircleDollarSign, CreditCard, Settings, MapPin, MessageSquare, MessageCircle, Scale, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useDoc, useMemoFirebase, usePlatformClaims, useTenantResolution } from '@/firebase';
 import { usePlatformPermissions } from '@/hooks/usePlatformPermissions';
 import { signOut } from 'firebase/auth';
@@ -37,6 +37,9 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
       { href: '/admin/logs', label: 'Auditoría', icon: ScrollText, perm: 'audit:read' },
       { href: '/admin/branding', label: 'Branding', icon: ImageIcon, perm: 'branding:update' },
       { href: '/admin/settings', label: 'Configuración', icon: Settings, perm: 'setting:update' },
+      // Legal: catálogo de documentos por país (solo lectura). Sin `perm` para que
+      // sea visible a cualquier operador de plataforma.
+      { href: '/admin/legal', label: 'Legal', icon: Scale },
       { href: '/admin/roles', label: 'Roles de plataforma', icon: ShieldCheck, perm: 'platformRole:read' },
       { href: '/admin/locations', label: 'Ubicación', icon: MapPin, perm: 'location:read' },
       { href: '/admin/users', label: 'Usuarios de plataforma', icon: Users, perm: 'platformUser:read' },

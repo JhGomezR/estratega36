@@ -7,63 +7,15 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Loader2, FileText, ShieldCheck, AlertTriangle } from "lucide-react";
+import { Loader2, ShieldCheck, AlertTriangle } from "lucide-react";
 import {
   buildLegalDocuments,
   getLegalCountry,
   type LegalDocument,
 } from "@/lib/legal/documents";
+import { LegalDocumentCard } from "@/components/legal/legal-document-view";
 import type { TenantLegalSettings } from "@/lib/types";
 import { acceptTenantLegal } from "@/app/legal/actions";
-
-/** Render ligero del cuerpo del documento (encabezados "## " y viñetas "- "). */
-function DocumentBody({ body }: { body: string }) {
-  const lines = body.split("\n");
-  return (
-    <div className="space-y-1 text-sm leading-relaxed">
-      {lines.map((line, i) => {
-        if (line.startsWith("## ")) {
-          return (
-            <h4 key={i} className="mt-3 font-semibold text-foreground">
-              {line.slice(3)}
-            </h4>
-          );
-        }
-        if (line.startsWith("- ")) {
-          return (
-            <p key={i} className="ml-4 text-muted-foreground">
-              • {line.slice(2)}
-            </p>
-          );
-        }
-        if (line.trim() === "") return <div key={i} className="h-1" />;
-        return (
-          <p key={i} className="text-muted-foreground">
-            {line}
-          </p>
-        );
-      })}
-    </div>
-  );
-}
-
-function DocumentCard({ docu }: { docu: LegalDocument }) {
-  return (
-    <div className="rounded-lg border">
-      <div className="flex items-center gap-2 border-b bg-muted/30 px-4 py-2">
-        <FileText className="h-4 w-4 text-muted-foreground" />
-        <span className="text-sm font-medium">{docu.title}</span>
-        <Badge variant="outline" className="ml-auto text-xs">
-          {docu.version}
-        </Badge>
-      </div>
-      <ScrollArea className="h-56 px-4 py-3">
-        <DocumentBody body={docu.body} />
-      </ScrollArea>
-    </div>
-  );
-}
 
 /**
  * Panel compartido por la página /legal y el gate de primer ingreso. Muestra los
@@ -168,7 +120,7 @@ export function LegalDocumentsPanel({
 
       <div className="space-y-3">
         {documents.map((d) => (
-          <DocumentCard key={d.id} docu={d} />
+          <LegalDocumentCard key={d.id} docu={d} />
         ))}
       </div>
 

@@ -338,6 +338,117 @@ export async function changeTenantPlan(input: {
 }
 
 /**
+ * ACTIVAR / CONFIGURAR LEGAL para un tenant (migración de tenants existentes).
+ *
+ * Los tenants creados antes del módulo legal no tienen `settings/legal`, por lo
+ * que su página /legal no puede mostrar documentos ni activar el gate. Esta
+ * acción la SIEMBRA eligiendo el país:
+ *   - escribe `settings/legal` en la base del tenant (país + razón social +
+ *     representante + región de datos + versión vigente), SIN marcar aceptación
+ *     (el admin del tenant debe aceptar en su primer ingreso);
+ *   - denormaliza `legal` en el Control Plane para el panel del operador.
+ *
+ * Idempotente: si ya existe una aceptación vigente para el MISMO país, se
+ * preserva; si cambia el país, se invalida (los documentos aplicables cambian y
+ * deben re-aceptarse). Solo operador de plataforma.
+ */
+export async function activateTenantLegal(input: {
+  idToken: string;
+  tenantId: string;
+  country: 'CO' | 'MX' | 'AR' | 'SV' | 'GT';
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const caller = await requirePlatformAdmin(input.idToken);
+
+    const parsedCountry = z.enum(['CO', 'MX', 'AR', 'SV', 'GT']).parse(input.country);
+
+    const tenantRef = adminDb.collection('tenants').doc(input.tenantId);
+    const tenantSnap = await tenantRef.get();
+    if (!tenantSnap.exists) return { success: false, error: 'El tenant no existe.' };
+    const tenant = tenantSnap.data() as
+      | {
+          databaseId?: string;
+          companyName?: string;
+          displayName?: string;
+          representative?: { fullName?: string };
+        }
+      | undefined;
+
+    const databaseId = tenant?.databaseId;
+    if (!databaseId || databaseId === '(default)') {
+      return { success: false, error: 'El tenant no tiene una base dedicada válida.' };
+    }
+    const db = getTenantDb(databaseId);
+
+    // Config legal actual (para preservar/invalidar la aceptación y la región).
+    const legalSnap = await db.collection('settings').doc('legal').get();
+    const prev = legalSnap.exists
+      ? (legalSnap.data() as
+          | {
+              country?: string;
+              dataRegion?: string;
+              acceptedVersion?: string;
+              acceptedAt?: string;
+              acceptedByUid?: string;
+              acceptedByName?: string;
+            }
+          | undefined)
+      : undefined;
+
+    const sameCountry = prev?.country === parsedCountry;
+    const keepAcceptance =
+      sameCountry && !!prev?.acceptedVersion && prev.acceptedVersion === LEGAL_VERSION;
+
+    const companyName = tenant?.companyName || tenant?.displayName || '';
+    const representativeName = tenant?.representative?.fullName || '';
+
+    // Escritura COMPLETA de settings/legal (no merge) para no arrastrar una
+    // aceptación obsoleta cuando cambia el país.
+    const legalDoc: Record<string, unknown> = {
+      country: parsedCountry,
+      companyName,
+      representativeName,
+      requiredVersion: LEGAL_VERSION,
+      ...(prev?.dataRegion ? { dataRegion: prev.dataRegion } : {}),
+      ...(keepAcceptance
+        ? {
+            acceptedVersion: prev!.acceptedVersion,
+            acceptedAt: prev!.acceptedAt,
+            acceptedByUid: prev!.acceptedByUid,
+            acceptedByName: prev!.acceptedByName,
+          }
+        : {}),
+    };
+    await db.collection('settings').doc('legal').set(legalDoc);
+
+    // Denormalizar al Control Plane (reemplaza el campo `legal` completo).
+    await tenantRef.update({
+      country: parsedCountry,
+      legal: {
+        country: parsedCountry,
+        requiredVersion: LEGAL_VERSION,
+        ...(keepAcceptance
+          ? {
+              acceptedVersion: prev!.acceptedVersion,
+              acceptedAt: prev!.acceptedAt,
+              acceptedByName: prev!.acceptedByName,
+            }
+          : {}),
+      },
+    });
+
+    await logPlatformAudit(caller, 'tenant:activate_legal', {
+      tenantId: input.tenantId,
+      country: parsedCountry,
+      acceptancePreserved: keepAcceptance,
+    });
+    return { success: true };
+  } catch (e: any) {
+    return { success: false, error: e?.message || 'No se pudo activar la configuración legal.' };
+  }
+}
+
+/**
  * MIGRACIÓN / RE-SYNC: alinea los permisos de los roles de CADA tenant con los
  * MÓDULOS DE SU PLAN (denormalizados en `planModules`). Para cada tenant:
  *   - rol `admin` → set COMPLETO del plan (gana los módulos que faltaban, p. ej.
