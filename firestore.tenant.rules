@@ -51,6 +51,33 @@ service cloud.firestore {
       );
     }
 
+    // CN-C06 / Fase 3 — ENFORCEMENT de aceptación legal A NIVEL DE REGLAS.
+    // Ningún miembro del tenant puede ESCRIBIR datos de negocio hasta que la
+    // aceptación legal esté al día (acceptedVersion == requiredVersion). La
+    // LECTURA queda abierta para que el panel pueda mostrar los documentos a
+    // aceptar. El platformAdmin (operador) nunca se bloquea. La escritura de la
+    // aceptación misma ocurre vía Admin SDK (omite reglas), así que ACEPTAR
+    // nunca queda bloqueado por esta compuerta.
+    //
+    // Retro-compat (fail-open por diseño): un tenant SIN `settings/legal`, o con
+    // `requiredVersion` vacío (aún no activado), NO se bloquea. En cuanto el
+    // operador activa el país y publica (requiredVersion presente), la compuerta
+    // pasa a fail-CLOSED hasta que el representante re-acepte.
+    //
+    // Límite de 10 get()/exists() por evaluación: exists() + get() sobre el
+    // MISMO doc (settings/legal) cuenta como UN acceso; sumado al getRole() de
+    // hasPermission son ~2 documentos distintos por escritura.
+    function legalGateOk() {
+      return isPlatformAdmin()
+        || !exists(/databases/$(database)/documents/settings/legal)
+        || legalCurrentAccepted();
+    }
+    function legalCurrentAccepted() {
+      let s = get(/databases/$(database)/documents/settings/legal).data;
+      return s.get('requiredVersion', '') == ''
+          || s.get('acceptedVersion', '') == s.get('requiredVersion', '__none__');
+    }
+
     // CN-C01: las reglas no solo controlan QUIEN escribe sino QUE se escribe.
     // Valida forma/contenido de un caseo: tipos, enums, rangos geograficos y
     // limites de tamano. Se aplica tambien al platformAdmin (integridad de datos).
@@ -95,50 +122,52 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read:   if hasPermission('user:read') || (isTenantMember() && request.auth.uid == userId);
-      allow create: if hasPermission('user:create');
+      allow create: if hasPermission('user:create') && legalGateOk();
       // CN-001 (defensa en profundidad): aqui la autorizacion real usa el custom
       // claim `roleId` (no falsificable), pero igual impedimos que la auto-edicion
       // cambie el `roleId` del propio doc, para coherencia con el modelo default.
-      allow update: if hasPermission('user:update')
-                     || (isTenantMember() && request.auth.uid == userId
-                         && request.resource.data.roleId == resource.data.roleId);
-      allow delete: if hasPermission('user:delete');
+      allow update: if legalGateOk() && (
+                        hasPermission('user:update')
+                        || (isTenantMember() && request.auth.uid == userId
+                            && request.resource.data.roleId == resource.data.roleId));
+      allow delete: if hasPermission('user:delete') && legalGateOk();
     }
 
     match /roles/{roleId} {
       allow read:   if hasPermission('role:read');
-      allow create: if hasPermission('role:create');
-      allow update: if hasPermission('role:update');
-      allow delete: if hasPermission('role:delete');
+      allow create: if hasPermission('role:create') && legalGateOk();
+      allow update: if hasPermission('role:update') && legalGateOk();
+      allow delete: if hasPermission('role:delete') && legalGateOk();
     }
 
     match /campaigns/{campaignId} {
       allow read:   if hasPermission('campaign:read');
-      allow create: if hasPermission('campaign:create');
-      allow update: if hasPermission('campaign:update');
-      allow delete: if hasPermission('campaign:delete');
+      allow create: if hasPermission('campaign:create') && legalGateOk();
+      allow update: if hasPermission('campaign:update') && legalGateOk();
+      allow delete: if hasPermission('campaign:delete') && legalGateOk();
     }
 
     match /strategies/{strategyId} {
-      allow read, create, update, delete: if hasPermission('campaign:read');
+      allow read:                 if hasPermission('campaign:read');
+      allow create, update, delete: if hasPermission('campaign:read') && legalGateOk();
     }
 
     match /voters/{voterId} {
       allow read:   if hasPermission('voter:read');
-      allow create: if hasPermission('voter:create');
-      allow update: if hasPermission('voter:update');
-      allow delete: if hasPermission('voter:delete');
+      allow create: if hasPermission('voter:create') && legalGateOk();
+      allow update: if hasPermission('voter:update') && legalGateOk();
+      allow delete: if hasPermission('voter:delete') && legalGateOk();
     }
 
     match /countries/{countryId} {
       allow read:  if hasPermission('city:read');
-      allow write: if hasPermission('city:create') || hasPermission('city:update') || hasPermission('city:delete');
+      allow write: if (hasPermission('city:create') || hasPermission('city:update') || hasPermission('city:delete')) && legalGateOk();
       match /departments/{departmentId} {
         allow read:  if hasPermission('city:read');
-        allow write: if hasPermission('city:create') || hasPermission('city:update') || hasPermission('city:delete');
+        allow write: if (hasPermission('city:create') || hasPermission('city:update') || hasPermission('city:delete')) && legalGateOk();
         match /cities/{cityId} {
           allow read:  if hasPermission('city:read');
-          allow write: if hasPermission('city:create') || hasPermission('city:update') || hasPermission('city:delete');
+          allow write: if (hasPermission('city:create') || hasPermission('city:update') || hasPermission('city:delete')) && legalGateOk();
         }
       }
     }
@@ -152,16 +181,16 @@ service cloud.firestore {
 
     match /tasks/{taskId} {
       allow read:   if hasPermission('task:read');
-      allow create: if hasPermission('task:create');
-      allow update: if hasPermission('task:update');
-      allow delete: if hasPermission('task:delete');
+      allow create: if hasPermission('task:create') && legalGateOk();
+      allow update: if hasPermission('task:update') && legalGateOk();
+      allow delete: if hasPermission('task:delete') && legalGateOk();
     }
 
     match /calls/{callId} {
       allow read:   if hasPermission('call:read');
-      allow create: if hasPermission('call:create');
-      allow update: if hasPermission('call:update');
-      allow delete: if hasPermission('call:delete');
+      allow create: if hasPermission('call:create') && legalGateOk();
+      allow update: if hasPermission('call:update') && legalGateOk();
+      allow delete: if hasPermission('call:delete') && legalGateOk();
     }
 
     // Caseo (casa a casa / rutas de campo). El historial GPS del recorrido vive
@@ -169,14 +198,14 @@ service cloud.firestore {
     // quien pueda actualizarlo (el agente en campo).
     match /caseo/{caseoId} {
       allow read:   if hasPermission('caseo:read') || caseoCallerIsAssignee();
-      allow create: if hasPermission('caseo:create') && caseoValid(request.resource.data);
-      allow update: if caseoValid(request.resource.data)
+      allow create: if hasPermission('caseo:create') && caseoValid(request.resource.data) && legalGateOk();
+      allow update: if caseoValid(request.resource.data) && legalGateOk()
                      && (caseoArchiving() ? hasPermission('caseo:delete') : hasPermission('caseo:update'));
-      allow delete: if hasPermission('caseo:delete');
+      allow delete: if hasPermission('caseo:delete') && legalGateOk();
 
       match /history/{pointId} {
         allow read:   if hasPermission('caseo:read') || caseoParentAssignee(caseoId);
-        allow create: if caseoPointValid(request.resource.data)
+        allow create: if caseoPointValid(request.resource.data) && legalGateOk()
                        && (hasPermission('caseo:update') || caseoParentAssignee(caseoId));
         allow update, delete: if false;
       }
@@ -184,9 +213,9 @@ service cloud.firestore {
 
     match /forms/{formId} {
       allow read:   if hasPermission('form:read');
-      allow create: if hasPermission('form:create');
-      allow update: if hasPermission('form:update');
-      allow delete: if hasPermission('form:delete');
+      allow create: if hasPermission('form:create') && legalGateOk();
+      allow update: if hasPermission('form:update') && legalGateOk();
+      allow delete: if hasPermission('form:delete') && legalGateOk();
     }
 
     // Aceptaciones legales: las ESCRIBE solo el servidor (Admin SDK, que omite
@@ -213,14 +242,16 @@ service cloud.firestore {
 
     match /lists/{listId} {
       allow read:  if isTenantMember();
-      allow write: if hasPermission('setting:update');
+      allow write: if hasPermission('setting:update') && legalGateOk();
     }
 
     match /keywords/{keywordId} {
-      allow read, write: if hasPermission('report:read');
+      allow read:  if hasPermission('report:read');
+      allow write: if hasPermission('report:read') && legalGateOk();
     }
     match /socialMentions/{mentionId} {
-      allow read, write: if hasPermission('report:read');
+      allow read:  if hasPermission('report:read');
+      allow write: if hasPermission('report:read') && legalGateOk();
     }
 
     match /auditLogs/{logId} {
