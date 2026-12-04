@@ -335,8 +335,8 @@ export default function CaseoPage() {
               Nuevo Caseo
             </Button>
           </SheetTrigger>
-          <SheetContent side="right" className="sm:max-w-xl md:max-w-2xl lg:max-w-3xl p-0">
-            <div className="flex flex-col h-full">
+          <SheetContent side="right" className="w-full sm:max-w-xl md:max-w-2xl lg:max-w-3xl p-0 overflow-hidden">
+            <div className="flex flex-col h-full min-h-0">
               <SheetHeader className="px-6 pt-6 pb-4 border-b">
                 <SheetTitle>{selectedCaseo ? 'Editar Caseo' : 'Crear Nuevo Caseo'}</SheetTitle>
                 <SheetDescription>
@@ -522,8 +522,8 @@ export default function CaseoPage() {
       </Dialog>}
 
       {hasPermission('task:create') && <Sheet open={isTaskFormOpen} onOpenChange={setIsTaskFormOpen}>
-        <SheetContent className="sm:max-w-[600px] p-0">
-          <div className="flex flex-col h-full">
+        <SheetContent className="w-full sm:max-w-[600px] p-0 overflow-hidden">
+          <div className="flex flex-col h-full min-h-0">
             <SheetHeader className="p-6 pb-4 border-b">
               <SheetTitle>Crear Tarea para Caseo</SheetTitle>
               <SheetDescription>

@@ -153,8 +153,8 @@ export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: 
   };
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex-1 space-y-6 overflow-y-auto px-6 py-4">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-4">
         {/* Nombre */}
         <div className="space-y-2">
           <Label htmlFor="caseo-name">Nombre de la ruta</Label>
