@@ -4,9 +4,16 @@
  * SANITIZA el resultado con DOMPurify antes de inyectarlo en el DOM (defensa en
  * profundidad: aunque el HTML lo autoría solo un operador de plataforma, nunca
  * se confía en él al renderizar).
+ *
+ * Usa `dompurify` (navegador) y NO `isomorphic-dompurify`: este último arrastra
+ * `jsdom` al bundle del servidor y rompe el build de producción (su `undici`
+ * crashea al cargarse en Node). Sin DOM (SSR/prerender) DOMPurify es no-op y
+ * devuelve la entrada sin tocar; la sanitización real ocurre en el navegador,
+ * que es donde estos documentos se renderizan (el panel/editor cargan los datos
+ * client-side). Alineado con la intención original: sanitizar SOLO en cliente.
  */
 
-import DOMPurify from 'isomorphic-dompurify';
+import DOMPurify from 'dompurify';
 import {
   getLegalCountry,
   PRODUCT_NAME,
