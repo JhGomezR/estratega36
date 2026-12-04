@@ -104,6 +104,17 @@ service cloud.firestore {
         && request.resource.data.status_caseo == 'inactivo';
     }
 
+    // CN-C03 / CN-C04: el usuario ASIGNADO es dueno de su recorrido (el id del
+    // doc de usuario == uid de Auth). Lee SU caseo y reporta su GPS sin necesitar
+    // `caseo:read` ni `caseo:update`.
+    function caseoCallerIsAssignee() {
+      return isAuthenticated() && resource.data.assignedToId == request.auth.uid;
+    }
+    function caseoParentAssignee(caseoId) {
+      return isAuthenticated() &&
+        get(/databases/$(database)/documents/caseo/$(caseoId)).data.assignedToId == request.auth.uid;
+    }
+
     // =================================================================
     // (a) CONTROL PLANE
     // =================================================================
@@ -249,15 +260,16 @@ service cloud.firestore {
 
     // Caseo (casa a casa) — modulo nuevo, con sus propios permisos `caseo:*`.
     match /caseo/{caseoId} {
-      allow read:   if hasPermission('caseo:read');
+      allow read:   if hasPermission('caseo:read') || caseoCallerIsAssignee();
       allow create: if hasPermission('caseo:create') && caseoValid(request.resource.data);
       allow update: if caseoValid(request.resource.data)
                      && (caseoArchiving() ? hasPermission('caseo:delete') : hasPermission('caseo:update'));
       allow delete: if hasPermission('caseo:delete');
 
       match /history/{pointId} {
-        allow read:   if hasPermission('caseo:read');
-        allow create: if hasPermission('caseo:update') && caseoPointValid(request.resource.data);
+        allow read:   if hasPermission('caseo:read') || caseoParentAssignee(caseoId);
+        allow create: if caseoPointValid(request.resource.data)
+                       && (hasPermission('caseo:update') || caseoParentAssignee(caseoId));
         allow update, delete: if false;
       }
     }

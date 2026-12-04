@@ -83,6 +83,18 @@ service cloud.firestore {
         && request.resource.data.status_caseo == 'inactivo';
     }
 
+    // CN-C03 / CN-C04: el usuario ASIGNADO a un caseo es dueno de su recorrido.
+    // (El id del doc de usuario == uid de Firebase Auth, ver match /users.)
+    // Esto permite que un agente de campo lea SU caseo y reporte su GPS SIN
+    // necesitar `caseo:read` ni `caseo:update` (que exponen/editan todo).
+    function caseoCallerIsAssignee() {
+      return isTenantMember() && resource.data.assignedToId == request.auth.uid;
+    }
+    function caseoParentAssignee(caseoId) {
+      return isTenantMember() &&
+        get(/databases/$(database)/documents/caseo/$(caseoId)).data.assignedToId == request.auth.uid;
+    }
+
     match /users/{userId} {
       allow read:   if hasPermission('user:read') || (isTenantMember() && request.auth.uid == userId);
       allow create: if hasPermission('user:create');
@@ -158,15 +170,16 @@ service cloud.firestore {
     // en la subcolección `history`: lo lee quien pueda leer el caseo y lo escribe
     // quien pueda actualizarlo (el agente en campo).
     match /caseo/{caseoId} {
-      allow read:   if hasPermission('caseo:read');
+      allow read:   if hasPermission('caseo:read') || caseoCallerIsAssignee();
       allow create: if hasPermission('caseo:create') && caseoValid(request.resource.data);
       allow update: if caseoValid(request.resource.data)
                      && (caseoArchiving() ? hasPermission('caseo:delete') : hasPermission('caseo:update'));
       allow delete: if hasPermission('caseo:delete');
 
       match /history/{pointId} {
-        allow read:   if hasPermission('caseo:read');
-        allow create: if hasPermission('caseo:update') && caseoPointValid(request.resource.data);
+        allow read:   if hasPermission('caseo:read') || caseoParentAssignee(caseoId);
+        allow create: if caseoPointValid(request.resource.data)
+                       && (hasPermission('caseo:update') || caseoParentAssignee(caseoId));
         allow update, delete: if false;
       }
     }
