@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { APIProvider, Map, AdvancedMarker } from "@vis.gl/react-google-maps";
-import type { Caseo, CaseoArea, CaseoStatusValue, CaseoType, User, Voter } from "@/lib/types";
+import { APIProvider, Map, AdvancedMarker, useMap } from "@vis.gl/react-google-maps";
+import type { Caseo, CaseoArea, CaseoStatusValue, CaseoType, LatLngPoint, User, Voter } from "@/lib/types";
 import { CaseoStatus } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,6 +52,35 @@ const statusLabels: Record<CaseoStatusValue, string> = {
   en_pausa: "En Pausa",
 };
 
+/** Dibuja/actualiza el polígono del área con la API nativa de Google Maps. */
+function EditablePolygon({ path }: { path: LatLngPoint[] }) {
+  const map = useMap();
+  const polyRef = React.useRef<google.maps.Polygon | null>(null);
+  React.useEffect(() => {
+    if (!map || typeof google === "undefined") return;
+    if (!polyRef.current) {
+      polyRef.current = new google.maps.Polygon({
+        map,
+        strokeColor: "#7c3aed",
+        strokeOpacity: 0.9,
+        strokeWeight: 2,
+        fillColor: "#7c3aed",
+        fillOpacity: 0.15,
+        clickable: false,
+      });
+    }
+    polyRef.current.setPath(path);
+  }, [map, path]);
+  React.useEffect(
+    () => () => {
+      polyRef.current?.setMap(null);
+      polyRef.current = null;
+    },
+    []
+  );
+  return null;
+}
+
 export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: CaseoFormProps) {
   const isEdit = !!caseo;
   const [name, setName] = React.useState(caseo?.name ?? "");
@@ -61,10 +90,7 @@ export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: 
   );
   const [status, setStatus] = React.useState<CaseoStatusValue>(caseo?.status ?? "pendiente");
   const [voterIds, setVoterIds] = React.useState<string[]>(caseo?.voterIds ?? []);
-  const [center, setCenter] = React.useState<{ lat: number; lng: number } | null>(
-    caseo?.area?.center ?? null
-  );
-  const [radius, setRadius] = React.useState<number>(caseo?.area?.radiusMeters ?? 500);
+  const [polygon, setPolygon] = React.useState<LatLngPoint[]>(caseo?.area?.polygon ?? []);
   const [voterSearch, setVoterSearch] = React.useState("");
   const [userSearch, setUserSearch] = React.useState("");
   const [assignOpen, setAssignOpen] = React.useState(false);
@@ -107,9 +133,8 @@ export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: 
     if (assignedToIds.length === 0) e.assigned = "Asigna el caseo a al menos un usuario.";
     if (type === "puntos" && voterIds.length === 0)
       e.voters = "Selecciona al menos un votante para la ruta por puntos.";
-    if (type === "barrido") {
-      if (!center) e.area = "Marca el centro del área en el mapa.";
-      else if (!radius || radius <= 0) e.area = "El radio debe ser mayor a 0 metros.";
+    if (type === "barrido" && polygon.length < 3) {
+      e.area = "Dibuja el polígono del área con al menos 3 puntos (haz clic en el mapa).";
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -123,7 +148,7 @@ export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: 
       assignedToIds,
       status,
       voterIds: type === "puntos" ? voterIds : [],
-      area: type === "barrido" && center ? { center, radiusMeters: radius } : null,
+      area: type === "barrido" && polygon.length >= 3 ? { polygon } : null,
     });
   };
 
@@ -308,18 +333,41 @@ export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: 
           </div>
         )}
 
-        {/* Barrido: centro + radio */}
+        {/* Barrido: polígono del área */}
         {type === "barrido" && (
           <div className="space-y-2">
-            <Label>Área de barrido</Label>
+            <div className="flex items-center justify-between">
+              <Label>Área de barrido (polígono)</Label>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPolygon((p) => p.slice(0, -1))}
+                  disabled={polygon.length === 0}
+                >
+                  Deshacer punto
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPolygon([])}
+                  disabled={polygon.length === 0}
+                >
+                  Limpiar
+                </Button>
+              </div>
+            </div>
             <p className="flex items-center gap-1 text-sm text-muted-foreground">
-              <MapPin className="h-4 w-4" /> Haz clic en el mapa para marcar el centro del área.
+              <MapPin className="h-4 w-4" /> Haz clic en el mapa para añadir vértices y delimitar el
+              área ({polygon.length} punto{polygon.length === 1 ? "" : "s"}, mínimo 3).
             </p>
             {apiKey ? (
               <APIProvider apiKey={apiKey}>
                 <Map
-                  defaultCenter={center ?? BOGOTA}
-                  defaultZoom={center ? 13 : 6}
+                  defaultCenter={polygon[0] ?? BOGOTA}
+                  defaultZoom={polygon.length ? 14 : 6}
                   mapId="caseo-area-picker"
                   gestureHandling="greedy"
                   disableDefaultUI
@@ -327,11 +375,32 @@ export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: 
                   onClick={(e: any) => {
                     const ll = e?.detail?.latLng;
                     if (ll && typeof ll.lat === "number" && typeof ll.lng === "number") {
-                      setCenter({ lat: ll.lat, lng: ll.lng });
+                      setPolygon((p) => [...p, { lat: ll.lat, lng: ll.lng }]);
                     }
                   }}
                 >
-                  {center && <AdvancedMarker position={center} />}
+                  {polygon.map((v, i) => (
+                    <AdvancedMarker key={i} position={v}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: "20px",
+                          height: "20px",
+                          backgroundColor: "#7c3aed",
+                          color: "white",
+                          fontSize: "10px",
+                          fontWeight: 700,
+                          borderRadius: "50%",
+                          border: "2px solid white",
+                        }}
+                      >
+                        {i + 1}
+                      </div>
+                    </AdvancedMarker>
+                  ))}
+                  <EditablePolygon path={polygon} />
                 </Map>
               </APIProvider>
             ) : (
@@ -339,19 +408,6 @@ export function CaseoForm({ caseo, users, voters, onSubmit, onCancel, apiKey }: 
                 Falta la API Key de Google Maps.
               </div>
             )}
-            <div className="flex items-center gap-2">
-              <Label htmlFor="caseo-radius" className="whitespace-nowrap">
-                Radio (metros)
-              </Label>
-              <Input
-                id="caseo-radius"
-                type="number"
-                min={1}
-                value={radius}
-                onChange={(e) => setRadius(Number(e.target.value))}
-                className="w-32"
-              />
-            </div>
             {errors.area && <p className="text-sm text-destructive">{errors.area}</p>}
           </div>
         )}

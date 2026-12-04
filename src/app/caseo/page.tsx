@@ -57,6 +57,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TaskForm } from "@/components/task-form"
 import { usePermissions } from "@/hooks/usePermissions"
+import { isPointInPolygon } from "@/lib/geofence"
 
 const statusLabels: Record<CaseoStatusValue, string> = {
   pendiente: "Pendiente",
@@ -83,6 +84,26 @@ const CaseoMapDialogContent = ({ caseo, apiKey, voters, getUserName }: { caseo: 
     [firestore, caseo]
   );
   const { data: history, isLoading: historyLoading } = useCollection<CaseoHistory>(historyCollectionRef);
+
+  // Geocerca: si la última posición GPS del agente queda FUERA del polígono del
+  // área de barrido, el caseo se marca como 'desviada'. Se reconcilia aquí (al
+  // abrir el seguimiento). Para un cambio en tiempo real sin que nadie lo abra
+  // haría falta una Cloud Function sobre la escritura de /history.
+  React.useEffect(() => {
+    if (!firestore || !caseo || caseo.type !== "barrido") return;
+    const poly = caseo.area?.polygon;
+    if (!poly || poly.length < 3) return;
+    if (caseo.status === "desviada" || caseo.status === "completada") return;
+    if (!history || history.length === 0) return;
+    const sorted = [...history]
+      .filter((h) => typeof h.lat === "number" && typeof h.lng === "number")
+      .sort((a, b) => (a.timestamp || "").localeCompare(b.timestamp || ""));
+    if (sorted.length === 0) return;
+    const last = sorted[sorted.length - 1];
+    if (!isPointInPolygon({ lat: last.lat, lng: last.lng }, poly)) {
+      setDocumentNonBlocking(doc(firestore, "caseo", caseo.id), { status: "desviada" }, { merge: true });
+    }
+  }, [firestore, caseo, history]);
 
   if (!caseo) return null;
 

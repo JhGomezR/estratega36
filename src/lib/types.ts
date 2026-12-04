@@ -76,10 +76,16 @@ export type CaseoStatusValue = (typeof CaseoStatus)[number];
 /** Tipo de caseo: por puntos (votantes) o de barrido (área). */
 export type CaseoType = 'puntos' | 'barrido';
 
-/** Área de un caseo de barrido: círculo (centro + radio en metros). */
+/** Vértice geográfico. */
+export type LatLngPoint = { lat: number; lng: number };
+
+/**
+ * Área de un caseo de barrido: POLÍGONO (lista ordenada de vértices, mín. 3).
+ * El agente de campo debe permanecer dentro de este polígono; si su GPS sale,
+ * el caseo se marca como 'desviada'.
+ */
 export type CaseoArea = {
-  center: { lat: number; lng: number };
-  radiusMeters: number;
+  polygon: LatLngPoint[];
 };
 
 export type Caseo = WithId<{

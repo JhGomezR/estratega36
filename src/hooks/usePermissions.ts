@@ -5,7 +5,7 @@ import { useDoc, useFirestore, useMemoFirebase, useUser, usePlatformClaims } fro
 import type { Role, User } from "@/lib/types"
 import { permissionGroups } from "@/lib/types"
 import { doc } from "firebase/firestore"
-import { useMemo } from "react"
+import { useCallback, useMemo } from "react"
 
 export function usePermissions() {
   const { user: authUser, isUserLoading: isAuthLoading } = useUser()
@@ -41,13 +41,19 @@ export function usePermissions() {
     return new Set(role.permissions)
   }, [role, claims])
   
-  const hasPermission = (permission: string) => {
-    return permissions.has(permission)
-  }
-  
-  const hasAnyPermission = (permissionsToCheck: string[]) => {
-      return permissionsToCheck.some(p => permissions.has(p));
-  }
+  // IMPORTANTE: estas funciones DEBEN ser estables (useCallback). Varias páginas
+  // las pasan como dependencia de useMemoFirebase; si cambiaran de identidad en
+  // cada render, la ref de Firestore se recrearía y useCollection se re-suscribiría
+  // en bucle (spinner infinito + consultas repetidas). Dependen solo de `permissions`.
+  const hasPermission = useCallback(
+    (permission: string) => permissions.has(permission),
+    [permissions]
+  )
+
+  const hasAnyPermission = useCallback(
+    (permissionsToCheck: string[]) => permissionsToCheck.some(p => permissions.has(p)),
+    [permissions]
+  )
 
   // Admin del tenant (o operador de plataforma). Mismo criterio que el resto del
   // código: rol cuyo nombre incluye "admin"/"super". Los admin quedan exentos de

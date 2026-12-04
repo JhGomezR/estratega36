@@ -2,7 +2,8 @@
 
 import React from "react";
 import { APIProvider, Map, AdvancedMarker, useMap } from "@vis.gl/react-google-maps";
-import type { Caseo, CaseoHistory, Voter } from "@/lib/types";
+import type { Caseo, CaseoHistory, LatLngPoint, Voter } from "@/lib/types";
+import { isPointInPolygon } from "@/lib/geofence";
 
 interface CaseoMapProps {
   apiKey: string;
@@ -60,26 +61,25 @@ const GpsEndpoint = ({ color, label }: { color: string; label: string }) => (
   </div>
 );
 
-/**
- * Área de barrido como círculo nativo de Google Maps (el wrapper no expone
- * <Circle/>, se crea vía API imperativa y se limpia al desmontar).
- */
-function AreaCircle({ center, radiusMeters }: { center: LatLng; radiusMeters: number }) {
+/** Área de barrido como polígono nativo de Google Maps. */
+function AreaPolygon({ path, outside }: { path: LatLngPoint[]; outside: boolean }) {
   const map = useMap();
   React.useEffect(() => {
-    if (!map || typeof google === "undefined") return;
-    const circle = new google.maps.Circle({
+    if (!map || typeof google === "undefined" || path.length < 3) return;
+    // Rojo si el agente salió del área (desviada), morado si todo en orden.
+    const color = outside ? "#dc2626" : "#7c3aed";
+    const polygon = new google.maps.Polygon({
       map,
-      center,
-      radius: radiusMeters,
-      strokeColor: "#7c3aed",
-      strokeOpacity: 0.8,
+      paths: path,
+      strokeColor: color,
+      strokeOpacity: 0.85,
       strokeWeight: 2,
-      fillColor: "#7c3aed",
+      fillColor: color,
       fillOpacity: 0.15,
+      clickable: false,
     });
-    return () => circle.setMap(null);
-  }, [map, center.lat, center.lng, radiusMeters]);
+    return () => polygon.setMap(null);
+  }, [map, path, outside]);
   return null;
 }
 
@@ -101,33 +101,20 @@ function HistoryPath({ points }: { points: LatLng[] }) {
   return null;
 }
 
-/** Ajusta el encuadre para abarcar puntos planificados, área e historial GPS. */
-function FitBounds({ coords, area }: { coords: LatLng[]; area?: { center: LatLng; radiusMeters: number } | null }) {
+/** Ajusta el encuadre para abarcar puntos planificados, área (polígono) e historial. */
+function FitBounds({ coords }: { coords: LatLng[] }) {
   const map = useMap();
   React.useEffect(() => {
-    if (!map || typeof google === "undefined") return;
-    const bounds = new google.maps.LatLngBounds();
-    let has = false;
-    coords.forEach((c) => {
-      bounds.extend(c);
-      has = true;
-    });
-    if (area) {
-      const tmp = new google.maps.Circle({ center: area.center, radius: area.radiusMeters });
-      const b = tmp.getBounds();
-      if (b) {
-        bounds.union(b);
-        has = true;
-      }
-    }
-    if (!has) return;
-    if (coords.length === 1 && !area) {
+    if (!map || typeof google === "undefined" || coords.length === 0) return;
+    if (coords.length === 1) {
       map.setCenter(coords[0]);
       map.setZoom(15);
       return;
     }
+    const bounds = new google.maps.LatLngBounds();
+    coords.forEach((c) => bounds.extend(c));
     map.fitBounds(bounds, 60);
-  }, [map, coords, area]);
+  }, [map, coords]);
   return null;
 }
 
@@ -149,15 +136,23 @@ export function CaseoMap({ apiKey, caseo, allVoters, history = [] }: CaseoMapPro
       .map((h) => ({ lat: h.lat, lng: h.lng }));
   }, [history]);
 
+  const polygon = caseo.type === "barrido" ? caseo.area?.polygon ?? [] : [];
+
+  // ¿El agente salió del área? (última posición GPS fuera del polígono).
+  const outside = React.useMemo(() => {
+    if (polygon.length < 3 || track.length === 0) return false;
+    return !isPointInPolygon(track[track.length - 1], polygon);
+  }, [polygon, track]);
+
   const fitCoords = React.useMemo<LatLng[]>(() => {
     const planned = points.map((v) => ({ lat: v.latitude!, lng: v.longitude! }));
-    return [...planned, ...track];
-  }, [points, track]);
+    return [...planned, ...polygon, ...track];
+  }, [points, polygon, track]);
 
   const defaultCenter =
-    caseo.type === "barrido" && caseo.area
-      ? caseo.area.center
-      : track[0] ?? (points[0] ? { lat: points[0].latitude!, lng: points[0].longitude! } : BOGOTA);
+    polygon[0] ??
+    track[0] ??
+    (points[0] ? { lat: points[0].latitude!, lng: points[0].longitude! } : BOGOTA);
 
   return (
     <div className="relative h-full w-full">
@@ -182,12 +177,9 @@ export function CaseoMap({ apiKey, caseo, allVoters, history = [] }: CaseoMapPro
               </AdvancedMarker>
             ))}
 
-          {/* Área de barrido */}
-          {caseo.type === "barrido" && caseo.area && (
-            <>
-              <AdvancedMarker position={caseo.area.center} title={caseo.name} />
-              <AreaCircle center={caseo.area.center} radiusMeters={caseo.area.radiusMeters} />
-            </>
+          {/* Área de barrido (polígono) */}
+          {caseo.type === "barrido" && polygon.length >= 3 && (
+            <AreaPolygon path={polygon} outside={outside} />
           )}
 
           {/* Recorrido GPS */}
@@ -199,13 +191,13 @@ export function CaseoMap({ apiKey, caseo, allVoters, history = [] }: CaseoMapPro
               </AdvancedMarker>
               {track.length > 1 && (
                 <AdvancedMarker position={track[track.length - 1]} title="Última posición">
-                  <GpsEndpoint color="#dc2626" label="B" />
+                  <GpsEndpoint color={outside ? "#dc2626" : "#16a34a"} label="B" />
                 </AdvancedMarker>
               )}
             </>
           )}
 
-          <FitBounds coords={fitCoords} area={caseo.type === "barrido" ? caseo.area : null} />
+          <FitBounds coords={fitCoords} />
         </Map>
       </APIProvider>
 
@@ -219,8 +211,14 @@ export function CaseoMap({ apiKey, caseo, allVoters, history = [] }: CaseoMapPro
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            <span className="inline-block h-3 w-3 rounded-sm bg-[#7c3aed]/40 ring-1 ring-[#7c3aed]" />
-            Área de barrido
+            <span
+              className="inline-block h-3 w-3 rounded-sm"
+              style={{
+                backgroundColor: (outside ? "#dc2626" : "#7c3aed") + "40",
+                boxShadow: `inset 0 0 0 1px ${outside ? "#dc2626" : "#7c3aed"}`,
+              }}
+            />
+            Área de barrido ({polygon.length} vértices)
           </div>
         )}
         {track.length > 0 ? (
@@ -230,6 +228,9 @@ export function CaseoMap({ apiKey, caseo, allVoters, history = [] }: CaseoMapPro
           </div>
         ) : (
           <div className="mt-1 text-muted-foreground">Sin recorrido registrado todavía</div>
+        )}
+        {caseo.type === "barrido" && outside && (
+          <div className="mt-1 font-semibold text-[#dc2626]">⚠ Agente fuera del área</div>
         )}
       </div>
     </div>
