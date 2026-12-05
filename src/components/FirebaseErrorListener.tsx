@@ -1,39 +1,50 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError } from '@/firebase/errors';
 
 /**
- * An invisible component that listens for globally emitted 'permission-error' events.
- * It throws any received error to be caught by Next.js's global-error.tsx.
+ * Escucha los eventos globales 'permission-error' de Firestore.
+ *
+ * COMPORTAMIENTO POR ENTORNO (intencional):
+ *  - Desarrollo: relanza el error para que `global-error.tsx` lo muestre y el
+ *    desarrollador vea de inmediato qué regla falta/denegó.
+ *  - Producción: NO tumba la app. Un permiso denegado (p. ej. una escritura
+ *    bloqueada por la compuerta legal de Fase 3 mientras el tenant aún no
+ *    acepta, o una lectura cuyo ruleset todavía no se ha desplegado) debe
+ *    DEGRADAR con elegancia, no convertir toda la SPA en una pantalla de error.
+ *
+ * Antes, relanzar SIEMPRE causaba un deadlock: cualquier escritura de fondo al
+ * cargar (role-sync, etc.) denegada por la compuerta legal crasheaba la página
+ * y tapaba el propio gate de aceptación, dejando al admin sin forma de aceptar.
  */
 export function FirebaseErrorListener() {
-  // Use the specific error type for the state for type safety.
   const [error, setError] = useState<FirestorePermissionError | null>(null);
 
   useEffect(() => {
-    // The callback now expects a strongly-typed error, matching the event payload.
-    const handleError = (error: FirestorePermissionError) => {
-      // Set error in state to trigger a re-render.
-      setError(error);
+    const handleError = (err: FirestorePermissionError) => {
+      // Siempre dejamos rastro para diagnóstico (incluye path/operation).
+      console.error('[Firestore permission denegado]', err?.message || err);
+
+      // Solo en desarrollo propagamos al boundary para no pasar por alto reglas.
+      if (process.env.NODE_ENV === 'development') {
+        setError(err);
+      }
+      // En producción: se ignora de forma controlada. La UI responsable
+      // (gate legal, toasts de cada acción) maneja el flujo del usuario.
     };
 
-    // The typed emitter will enforce that the callback for 'permission-error'
-    // matches the expected payload type (FirestorePermissionError).
     errorEmitter.on('permission-error', handleError);
-
-    // Unsubscribe on unmount to prevent memory leaks.
     return () => {
       errorEmitter.off('permission-error', handleError);
     };
   }, []);
 
-  // On re-render, if an error exists in state, throw it.
+  // Solo se cumple en desarrollo (en producción nunca se setea el estado).
   if (error) {
     throw error;
   }
 
-  // This component renders nothing.
   return null;
 }
