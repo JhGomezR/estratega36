@@ -283,7 +283,13 @@ export default function AdminLegalPage() {
 
       <div className="flex flex-wrap gap-2">
         {LEGAL_COUNTRIES.map((c) => (
-          <Button key={c.code} variant={c.code === country ? "default" : "outline"} size="sm" onClick={() => setCountry(c.code)}>
+          <Button
+            key={c.code}
+            variant={c.code === country ? "default" : "outline"}
+            size="sm"
+            onClick={() => setCountry(c.code)}
+            className={c.code === country ? "text-white hover:text-white" : undefined}
+          >
             {c.name}
           </Button>
         ))}
