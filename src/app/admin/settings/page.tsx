@@ -6,6 +6,7 @@ import { useAuth } from '@/firebase';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -53,8 +54,9 @@ export default function SettingsPage() {
     setSaving(true);
     try {
       const notifyDaysBefore = daysText.split(',').map((s) => parseInt(s.trim(), 10)).filter((n) => Number.isFinite(n) && n >= 0);
-      const res = await saveBillingConfig({ idToken: await idToken(), config: { ...config, notifyDaysBefore } });
-      if (res.success) { toast({ variant: 'success', title: 'Configuración guardada' }); setConfig({ ...config, notifyDaysBefore }); }
+      const next = { ...config, notifyDaysBefore };
+      const res = await saveBillingConfig({ idToken: await idToken(), config: next });
+      if (res.success) { toast({ variant: 'success', title: 'Configuración guardada' }); setConfig(next); }
       else toast({ variant: 'destructive', title: 'Error', description: res.error });
     } catch (e: any) {
       toast({ variant: 'destructive', title: 'Error', description: e.message });
@@ -87,6 +89,14 @@ export default function SettingsPage() {
             <Switch checked={config.sweepEnabled} onCheckedChange={(v) => setConfig({ ...config, sweepEnabled: v })} />
           </div>
 
+          <div className="flex items-center justify-between rounded-lg border p-3">
+            <div>
+              <Label>Recordatorios de pago a los tenants</Label>
+              <p className="text-xs text-muted-foreground">Avisa automáticamente a cada tenant cuando se acerca su fecha de pago.</p>
+            </div>
+            <Switch checked={config.remindersEnabled} onCheckedChange={(v) => setConfig({ ...config, remindersEnabled: v })} />
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Label>Frecuencia del cron</Label>
@@ -98,13 +108,44 @@ export default function SettingsPage() {
                   <SelectItem value="monthly">{FREQ_LABEL.monthly}</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">Frecuencia sugerida (la marca el cron externo).</p>
+              <p className="text-xs text-muted-foreground">Para el "1 día antes" el cron debe correr a diario.</p>
             </div>
             <div className="space-y-1">
               <Label>Avisar días antes del vencimiento</Label>
-              <Input value={daysText} onChange={(e) => setDaysText(e.target.value)} placeholder="15, 7, 3" />
-              <p className="text-xs text-muted-foreground">Periodos de notificación, separados por coma.</p>
+              <Input value={daysText} onChange={(e) => setDaysText(e.target.value)} placeholder="10, 5, 3, 1" />
+              <p className="text-xs text-muted-foreground">Umbrales de aviso, separados por coma.</p>
             </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Plantilla del recordatorio</CardTitle>
+          <CardDescription>
+            Mensaje que recibe el tenant. Variables disponibles:{' '}
+            <code className="text-xs">{'{dias}'}</code> <code className="text-xs">{'{fecha}'}</code>{' '}
+            <code className="text-xs">{'{monto}'}</code> <code className="text-xs">{'{moneda}'}</code>{' '}
+            <code className="text-xs">{'{plan}'}</code> <code className="text-xs">{'{tenant}'}</code>
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-1">
+            <Label>Título</Label>
+            <Input
+              value={config.reminderTitle}
+              onChange={(e) => setConfig({ ...config, reminderTitle: e.target.value })}
+              placeholder="Recordatorio de pago: faltan {dias} día(s)"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label>Mensaje</Label>
+            <Textarea
+              rows={4}
+              value={config.reminderBody}
+              onChange={(e) => setConfig({ ...config, reminderBody: e.target.value })}
+              placeholder="Tu plan {plan} vence el {fecha}. Realiza el pago de {monto} {moneda}..."
+            />
           </div>
         </CardContent>
         <CardFooter>

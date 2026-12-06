@@ -88,5 +88,27 @@ export async function registerTenantPayment(input: RegisterPaymentInput): Promis
   if (reactivated) update.status = 'active';
   await ref.update(update);
 
+  // CN-005: al pagar, los recordatorios de pago vigentes de ESTE tenant pierden
+  // sentido → se borran para que no se acumulen ni confundan al cliente. Best
+  // effort: una falla aquí no debe romper el registro del pago (ya hecho).
+  await clearBillingReminders(input.tenantId);
+
   return { ok: true, periodEnd, reactivated };
+}
+
+/** Borra las notificaciones de recordatorio de pago (`kind='billing-reminder'`) de un tenant. */
+async function clearBillingReminders(tenantId: string): Promise<void> {
+  try {
+    const snap = await adminDb
+      .collection('notifications')
+      .where('tenantId', '==', tenantId)
+      .where('kind', '==', 'billing-reminder')
+      .get();
+    if (snap.empty) return;
+    const batch = adminDb.batch();
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  } catch (error) {
+    console.error('No se pudieron limpiar los recordatorios de pago del tenant:', tenantId, error);
+  }
 }

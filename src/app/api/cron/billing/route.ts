@@ -8,6 +8,7 @@
  */
 
 import { sweepOverdueTenants } from '@/lib/billing-sweep';
+import { sendPaymentReminders } from '@/lib/billing-reminders';
 import { logSystem } from '@/lib/central-log';
 import { authorizeCron } from '@/lib/cron-auth';
 
@@ -17,9 +18,13 @@ export async function GET(req: Request) {
   const auth = authorizeCron(req);
   if (!auth.ok) return auth.response;
   try {
+    // 1) Recordatorios de pago (antes de suspender): avisa a los que están por
+    //    vencer según los umbrales configurados (p. ej. 10/5/3/1 días).
+    const reminders = await sendPaymentReminders('system:cron');
+    // 2) Barrido de morosos: suspende a los que ya vencieron.
     const suspended = await sweepOverdueTenants('system:cron');
-    await logSystem('cron_billing_run', { suspended });
-    return Response.json({ ok: true, suspended });
+    await logSystem('cron_billing_run', { reminders, suspended });
+    return Response.json({ ok: true, reminders, suspended });
   } catch (e: any) {
     await logSystem('cron_billing_error', { error: e?.message || 'error' });
     return Response.json({ ok: false, error: e?.message || 'Error en el barrido.' }, { status: 500 });

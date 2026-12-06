@@ -613,6 +613,8 @@ export type Notification = WithId<{
     audience: NotificationAudience;
     /** Solo cuando audience === 'tenant'. */
     tenantId?: string;
+    /** Origen/tipo. Ausente = notificación manual del operador. */
+    kind?: 'billing-reminder' | string;
     createdAt: string;
     updatedAt?: string;
     status: 'activo' | 'inactivo';
