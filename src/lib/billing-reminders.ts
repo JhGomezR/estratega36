@@ -32,7 +32,9 @@
 
 import { adminDb } from '@/firebase/admin';
 import { daysUntilDue, CYCLE_LABEL, type BillingCycle } from '@/lib/billing';
-import { normalizeBillingConfig, renderReminderTemplate } from '@/lib/billing-config';
+import { normalizeBillingConfig } from '@/lib/billing-config';
+import { formatLongDate, formatMoney } from '@/lib/notification-templates';
+import { loadNotificationTemplates, sendTenantTemplateNotification } from '@/lib/notification-send';
 import { logPlatformAudit } from '@/lib/platform-audit';
 import type { TenantBilling } from '@/lib/types';
 
@@ -40,6 +42,11 @@ export async function sendPaymentReminders(actorUid = 'system:cron'): Promise<nu
   const cfgSnap = await adminDb.collection('platformConfig').doc('billing').get();
   const cfg = normalizeBillingConfig(cfgSnap.exists ? cfgSnap.data() : undefined);
   if (!cfg.remindersEnabled || cfg.notifyDaysBefore.length === 0) return 0;
+
+  // La plantilla del recordatorio vive en el catálogo de Plantillas. Si está
+  // desactivada, no escaneamos (ahorra lecturas).
+  const templates = await loadNotificationTemplates();
+  if (!templates.payment_reminder.enabled) return 0;
 
   // Umbrales ascendentes para elegir el MENOR umbral T tal que días <= T.
   const thresholdsAsc = [...cfg.notifyDaysBefore].sort((a, b) => a - b);
@@ -78,40 +85,34 @@ export async function sendPaymentReminders(actorUid = 'system:cron'): Promise<nu
     if (threshold === undefined) continue;        // aún más lejos que el mayor umbral
 
     const ymd = new Date(coverageEnd).toISOString().slice(0, 10);
-    const id = `billing-reminder__${doc.id}__${ymd}__${threshold}d`;
-    const nref = adminDb.collection('notifications').doc(id);
-    if ((await nref.get()).exists) continue;      // ya avisado este umbral/periodo
+    const docId = `billing-reminder__${doc.id}__${ymd}__${threshold}d`;
 
     const vars: Record<string, string> = {
       dias: String(days),
-      fecha: formatDate(coverageEnd),
-      monto: formatAmount(b.amount, b.currency),
+      fecha: formatLongDate(coverageEnd),
+      monto: formatMoney(b.amount, b.currency),
       moneda: b.currency || '',
       plan: CYCLE_LABEL[b.cycle as BillingCycle] || String(b.cycle || ''),
       tenant: t.displayName || '',
     };
 
-    let body = renderReminderTemplate(cfg.reminderBody, vars);
     // Si el tenant cobra por WOMPI y tiene un link vigente, lo incluimos.
-    if (t.paymentMethod === 'wompi' && t.wompiPaymentLink?.url) {
-      body += `\n\nPaga aquí: ${t.wompiPaymentLink.url}`;
-    }
+    const extraBody =
+      t.paymentMethod === 'wompi' && t.wompiPaymentLink?.url
+        ? `\n\nPaga aquí: ${t.wompiPaymentLink.url}`
+        : undefined;
 
-    await nref.set({
-      title: renderReminderTemplate(cfg.reminderTitle, vars),
-      body,
-      imageUrl: '',
-      audience: 'tenant',
+    // CN-005: expireAt = coverageEnd + gracia → autoborrado por TTL de Firestore.
+    const ok = await sendTenantTemplateNotification({
       tenantId: doc.id,
-      status: 'activo',
-      kind: 'billing-reminder',
-      createdAt: new Date().toISOString(),
-      // CN-005: expiración automática por TTL de Firestore. Un recordatorio deja
-      // de tener sentido poco después de la fecha de corte, así que lo marcamos
-      // para autoborrado (coverageEnd + gracia) y la colección no se acumula.
+      key: 'payment_reminder',
+      vars,
+      docId,
       expireAt: reminderExpiry(coverageEnd),
+      extraBody,
+      templates,
     });
-    created++;
+    if (ok) created++;
   }
 
   if (created > 0) {
@@ -152,20 +153,4 @@ async function latestPaidPeriodEnd(
   if (snap.empty) return null;
   const d = snap.docs[0].data() as { periodEnd?: string };
   return d.periodEnd || null;
-}
-
-function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' });
-  } catch {
-    return iso.slice(0, 10);
-  }
-}
-
-function formatAmount(amount: number, currency?: string): string {
-  try {
-    return new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(amount || 0);
-  } catch {
-    return String(amount ?? 0);
-  }
 }

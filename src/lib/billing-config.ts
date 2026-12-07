@@ -16,20 +16,17 @@ export interface BillingConfig {
   frequency: 'daily' | 'weekly' | 'monthly';
   /** Días antes del vencimiento en los que avisar (p. ej. [10, 5, 3, 1]). */
   notifyDaysBefore: number[];
-  /** Plantilla del título del recordatorio (admite variables {dias} {fecha} {monto} {moneda} {plan} {tenant}). */
-  reminderTitle: string;
-  /** Plantilla del cuerpo del recordatorio (mismas variables). */
-  reminderBody: string;
 }
+
+// NOTA: las plantillas de los mensajes (recordatorio, gracias por pago, vencido,
+// reactivación) viven en `@/lib/notification-templates` y se editan en el
+// sub-módulo `/admin/settings/templates`, no aquí.
 
 export const BILLING_CONFIG_DEFAULTS: BillingConfig = {
   sweepEnabled: true,
   remindersEnabled: true,
   frequency: 'daily',
   notifyDaysBefore: [10, 5, 3, 1],
-  reminderTitle: 'Recordatorio de pago: faltan {dias} día(s)',
-  reminderBody:
-    'Tu plan {plan} vence el {fecha}. Realiza el pago de {monto} {moneda} para mantener el servicio activo y evitar la suspensión por falta de pago.',
 };
 
 /** Aplica defaults y limpia/normaliza un documento de config (parcial o ausente). */
@@ -46,16 +43,5 @@ export function normalizeBillingConfig(data: Partial<BillingConfig> | undefined 
       .map((n) => Math.floor(n))
       .sort((a, b) => b - a)
       .slice(0, 6),
-    reminderTitle: (typeof d.reminderTitle === 'string' && d.reminderTitle.trim())
-      ? d.reminderTitle.slice(0, 200)
-      : BILLING_CONFIG_DEFAULTS.reminderTitle,
-    reminderBody: (typeof d.reminderBody === 'string' && d.reminderBody.trim())
-      ? d.reminderBody.slice(0, 2000)
-      : BILLING_CONFIG_DEFAULTS.reminderBody,
   };
-}
-
-/** Sustituye variables {clave} en una plantilla con los valores dados. */
-export function renderReminderTemplate(tpl: string, vars: Record<string, string>): string {
-  return (tpl || '').replace(/\{(\w+)\}/g, (_m, k: string) => (k in vars ? vars[k] : `{${k}}`));
 }

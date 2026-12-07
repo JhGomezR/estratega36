@@ -1,12 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import { Loader2, Save } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronRight, Loader2, MessageSquareText, Save } from 'lucide-react';
 import { useAuth } from '@/firebase';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -117,40 +117,29 @@ export default function SettingsPage() {
             </div>
           </div>
         </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Plantilla del recordatorio</CardTitle>
-          <CardDescription>
-            Mensaje que recibe el tenant. Variables disponibles:{' '}
-            <code className="text-xs">{'{dias}'}</code> <code className="text-xs">{'{fecha}'}</code>{' '}
-            <code className="text-xs">{'{monto}'}</code> <code className="text-xs">{'{moneda}'}</code>{' '}
-            <code className="text-xs">{'{plan}'}</code> <code className="text-xs">{'{tenant}'}</code>
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-1">
-            <Label>Título</Label>
-            <Input
-              value={config.reminderTitle}
-              onChange={(e) => setConfig({ ...config, reminderTitle: e.target.value })}
-              placeholder="Recordatorio de pago: faltan {dias} día(s)"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label>Mensaje</Label>
-            <Textarea
-              rows={4}
-              value={config.reminderBody}
-              onChange={(e) => setConfig({ ...config, reminderBody: e.target.value })}
-              placeholder="Tu plan {plan} vence el {fecha}. Realiza el pago de {monto} {moneda}..."
-            />
-          </div>
-        </CardContent>
         <CardFooter>
           <Button onClick={save} disabled={saving}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />} Guardar</Button>
         </CardFooter>
+      </Card>
+
+      <Card>
+        <Link href="/admin/settings/templates" className="block transition-colors hover:bg-muted/50">
+          <CardHeader>
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <MessageSquareText className="mt-0.5 h-5 w-5 text-muted-foreground" />
+                <div>
+                  <CardTitle>Plantillas de notificación</CardTitle>
+                  <CardDescription>
+                    Edita los mensajes automáticos a los tenants: recordatorio de pago, gracias por el pago,
+                    pago vencido y reactivación de cuenta.
+                  </CardDescription>
+                </div>
+              </div>
+              <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" />
+            </div>
+          </CardHeader>
+        </Link>
       </Card>
     </div>
   );
