@@ -2,6 +2,9 @@
   "name": "nextn",
   "version": "0.1.0",
   "private": true,
+  "description": "Estratega 360 — plataforma SaaS multi-inquilino para campañas políticas. Operado por AXCYS Consultoría y Servicios Digitales S.A.S. bajo licencia exclusiva.",
+  "author": "Jhon Alexander Gómez Ruiz (titular y autor)",
+  "license": "UNLICENSED",
   "scripts": {
     "dev": "next dev",
     "genkit:dev": "genkit start -- tsx src/ai/dev.ts",
