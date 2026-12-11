@@ -17,7 +17,8 @@
  */
 
 import { timingSafeEqual } from 'crypto';
-import { adminDb } from '@/firebase/admin';
+import { adminDb, getTenantDb } from '@/firebase/admin';
+import { blindIndex, normalizePhoneIndex } from '@/lib/pii-crypto';
 import { logSystem } from '@/lib/central-log';
 import { monthKeyTZ } from '@/lib/tz';
 import { advanceFlow, type InterpreterDeps, type SessionState } from '@/lib/wa-interpreter';
@@ -56,6 +57,40 @@ function extractText(message: any): string | null {
   if (message.imageMessage?.caption) return message.imageMessage.caption;
   if (message.ephemeralMessage?.message) return extractText(message.ephemeralMessage.message);
   return null;
+}
+
+/** Palabras clave de baja (opt-out) en mensajes entrantes. */
+const OPT_OUT_RE = /^\s*(salir|baja|stop|cancelar|unsubscribe|no\s+mas|no\s+más)\s*$/i;
+
+/**
+ * Si el texto entrante es una solicitud de baja, marca `optOut` en los votantes
+ * cuyo teléfono (10 dígitos) coincide con el remitente. Idempotente. Devuelve
+ * cuántos votantes se dieron de baja (0 si no aplica).
+ */
+async function applyOptOut(tenantId: string, remoteJid: string, text: string): Promise<number> {
+  if (!OPT_OUT_RE.test(text)) return 0;
+  const digits = remoteJid.replace(/\D/g, '');
+  if (digits.length < 10) return 0;
+  const last10 = digits.slice(-10);
+  const tdoc = await adminDb.collection('tenants').doc(tenantId).get();
+  const databaseId = (tdoc.data() as { databaseId?: string } | undefined)?.databaseId;
+  if (!databaseId || databaseId === '(default)') return 0;
+  const db = getTenantDb(databaseId);
+  // Coincidencia por índice ciego (votantes cifrados) + respaldo legacy (plano).
+  const hash = blindIndex(normalizePhoneIndex(last10));
+  const [encSnap, legacySnap] = await Promise.all([
+    db.collection('voters').where('phoneHash', '==', hash).get(),
+    db.collection('voters').where('phone', '==', last10).get(),
+  ]);
+  const refs = new Map<string, FirebaseFirestore.DocumentReference>();
+  encSnap.forEach((d) => refs.set(d.id, d.ref));
+  legacySnap.forEach((d) => refs.set(d.id, d.ref));
+  if (refs.size === 0) return 0;
+  const batch = db.batch();
+  const optOutAt = new Date().toISOString();
+  refs.forEach((ref) => batch.set(ref, { optOut: true, optOutAt }, { merge: true }));
+  await batch.commit();
+  return refs.size;
 }
 
 async function tenantWaLimit(tenantId: string): Promise<number> {
@@ -123,6 +158,21 @@ export async function POST(req: Request) {
     // 3) Idempotencia: no procesar dos veces el mismo mensaje.
     const isNew = await recordInboundOnce(tenantId, messageId, { remoteJid, text, pushName: data?.pushName });
     if (!isNew) return Response.json({ ok: true, ignored: 'duplicado' });
+
+    // 3.1) Opt-out ("SALIR"/"BAJA"): marca al votante y NO ejecuta el flujo.
+    const optedOut = await applyOptOut(tenantId, remoteJid, text);
+    if (optedOut > 0) {
+      if (isEvolutionConfigured()) {
+        try {
+          await sendText(instance, remoteJid, 'Listo. No volverás a recibir mensajes de esta campaña. Gracias.');
+          await recordOutbound(tenantId, 'auto', 'opt-out confirmado');
+        } catch (e: any) {
+          await logSystem('wa_send_error', { tenantId, instance, error: e?.message });
+        }
+      }
+      await logSystem('wa_opt_out', { tenantId, count: optedOut });
+      return Response.json({ ok: true, optedOut });
+    }
 
     // 4) Flujo publicado del tenant.
     const flow = await getPublishedFlow(tenantId);

@@ -219,10 +219,13 @@ service cloud.firestore {
     }
 
     // Aceptaciones legales: las ESCRIBE solo el servidor (Admin SDK, que omite
-    // reglas) desde la acción `acceptTenantLegal`, nunca el cliente. Legibles
-    // por los miembros del tenant para consultar el estado de aceptación.
+    // reglas) desde la acción `acceptTenantLegal`, nunca el cliente. Contienen
+    // EVIDENCIA PROBATORIA con PII del firmante (documento de identidad, correo,
+    // IP, User-Agent y copia del texto aceptado), por lo que su lectura se limita
+    // a ADMINISTRADORES del tenant (no a cualquier miembro). El gate/panel no lee
+    // esta colección: consulta el estado de aceptación en `settings/legal`.
     match /legalAcceptances/{docId} {
-      allow read:  if isTenantMember();
+      allow read:  if hasPermission('setting:update');
       allow write: if false;
     }
 

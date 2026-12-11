@@ -23,6 +23,8 @@ import type { Voter, City, User, Role, ManagedList, Campaign } from "@/lib/types
 import { VoterForm, type VoterFormValues } from "@/components/voter-form"
 import { UserForm, type UserFormValues } from "@/components/user-form"
 import { createUser } from "@/app/administration/users/actions"
+import { saveVoter, revealVoterPii, searchVoterIdsByDocument } from "@/app/voters/actions"
+import { maskIdNumberValue, maskPhoneValue } from "@/lib/pii-mask"
 import { getImpersonatedTenantId } from "@/firebase/tenant-db"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import {
@@ -46,7 +48,7 @@ import {
 import { format, parseISO } from "date-fns"
 import { useAuth, useCollection, useFirestore, useMemoFirebase, useUser, usePlatformClaims } from "@/firebase"
 import { usePermissions } from "@/hooks/usePermissions"
-import { collection, doc, collectionGroup, addDoc, writeBatch } from "firebase/firestore"
+import { collection, doc, collectionGroup, writeBatch } from "firebase/firestore"
 import { setDocumentNonBlocking } from "@/firebase/non-blocking-updates"
 import { useToast } from "@/hooks/use-toast"
 import { geocodeAddress } from "@/ai/flows/geocode-address"
@@ -84,7 +86,13 @@ export default function VotersPage() {
   const [voterToDelete, setVoterToDelete] = React.useState<Voter | null>(null)
   const [voterToConvert, setVoterToConvert] = React.useState<Voter | null>(null)
   const [converting, setConverting] = React.useState(false)
+  // Documento/teléfono en claro revelados por el servidor (roles autorizados):
+  // para prellenar el formulario de edición y el de conversión a usuario.
+  const [revealed, setRevealed] = React.useState<{ idNumber?: string; phone?: string }>({});
+  const [convertReveal, setConvertReveal] = React.useState<{ idNumber?: string; phone?: string }>({});
   const [searchQuery, setSearchQuery] = React.useState("");
+  // Coincidencias por documento (búsqueda EXACTA vía servidor, índice ciego).
+  const [docMatchIds, setDocMatchIds] = React.useState<Set<string> | null>(null);
   const [currentPage, setCurrentPage] = React.useState(1);
   // Selección para asignación masiva de campaña (solo admin).
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
@@ -164,17 +172,34 @@ export default function VotersPage() {
       return campaigns?.find(c => c.id === campaignId)?.name || '—';
   }
 
+  // Búsqueda EXACTA por documento vía servidor (el documento va cifrado; el
+  // cliente no lo tiene para filtrar por texto). Se consulta por índice ciego.
+  React.useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 3) { setDocMatchIds(null); return; }
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      try {
+        const idToken = await auth?.currentUser?.getIdToken();
+        if (!idToken) return;
+        const res = await searchVoterIdsByDocument(q, idToken, getImpersonatedTenantId());
+        if (!cancelled && res.ids) setDocMatchIds(new Set(res.ids));
+      } catch { /* la búsqueda por nombre sigue funcionando */ }
+    }, 400);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [searchQuery, auth]);
+
   const filteredVoters = React.useMemo(() => {
     if (!voters) return [];
     if (!searchQuery) return voters;
     const lowercasedQuery = searchQuery.toLowerCase();
-    return voters.filter(voter => 
+    return voters.filter(voter =>
       `${voter.firstName} ${voter.lastName}`.toLowerCase().includes(lowercasedQuery) ||
-      voter.idNumber.toLowerCase().includes(lowercasedQuery) ||
+      (docMatchIds?.has(voter.id) ?? false) ||
       getCityName(voter.cityId).toLowerCase().includes(lowercasedQuery) ||
       getPromoterName(voter.promoterId).toLowerCase().includes(lowercasedQuery)
     );
-  }, [voters, searchQuery, cityNames, users]);
+  }, [voters, searchQuery, cityNames, users, docMatchIds]);
   
   const paginatedVoters = React.useMemo(() => {
     const startIndex = (currentPage - 1) * VOTERS_PER_PAGE;
@@ -220,13 +245,33 @@ export default function VotersPage() {
   };
 
   const handleAddNew = () => {
+    setRevealed({})
     setSelectedVoter(null)
     setIsFormOpen(true)
   }
 
-  const handleEdit = (voter: Voter) => {
+  const handleEdit = async (voter: Voter) => {
+    setRevealed({})
     setSelectedVoter(voter)
     setIsFormOpen(true)
+    // Revela documento/teléfono solo si el rol está autorizado (servidor decide).
+    try {
+      const idToken = await auth?.currentUser?.getIdToken();
+      if (!idToken) return;
+      const res = await revealVoterPii([voter.id], idToken, getImpersonatedTenantId());
+      if (res.data && res.data[voter.id]) setRevealed(res.data[voter.id]);
+    } catch { /* sin revelar: el formulario queda enmascarado */ }
+  }
+
+  const handleConvertOpen = async (voter: Voter) => {
+    setConvertReveal({})
+    setVoterToConvert(voter)
+    try {
+      const idToken = await auth?.currentUser?.getIdToken();
+      if (!idToken) return;
+      const res = await revealVoterPii([voter.id], idToken, getImpersonatedTenantId());
+      if (res.data && res.data[voter.id]) setConvertReveal(res.data[voter.id]);
+    } catch { /* sin revelar */ }
   }
 
   const confirmDelete = (voter: Voter) => {
@@ -274,14 +319,45 @@ export default function VotersPage() {
   };
 
   const handleFormSubmit = async (data: VoterFormValues, cityName: string, departmentName: string, countryName: string) => {
-    if (!firestore || !votersCollectionRef || !currentUser) return;
+    if (!firestore || !currentUser) return;
 
     try {
+        const idToken = await auth.currentUser?.getIdToken();
+        if (!idToken) throw new Error('Sesión no disponible. Vuelve a iniciar sesión.');
+
         const fullAddress = [data.address, data.vereda, cityName, departmentName, countryName].filter(Boolean).join(', ');
-        const geoToken = await auth.currentUser?.getIdToken();
-        if (!geoToken) throw new Error('Sesión no disponible. Vuelve a iniciar sesión.');
-        const geocodeResult = await geocodeAddress({ address: fullAddress }, geoToken, getImpersonatedTenantId());
-        let voterData: Partial<Voter> = { ...data };
+        const geocodeResult = await geocodeAddress({ address: fullAddress }, idToken, getImpersonatedTenantId());
+
+        // Documento y teléfono se envían aparte (el servidor los cifra). El resto
+        // son campos no sensibles. `claimStatus` incluye el valor transitorio
+        // "ninguno" que no existe en el modelo Voter; se normaliza más abajo.
+        const { claimStatus: _formClaimStatus, idNumber, phone, ...voterFields } = data;
+        const voterData: Record<string, any> = { ...voterFields };
+
+        // Consentimiento del titular: al registrarlo se sella fecha y canal
+        // (evidencia). No se re-sella si ya existía.
+        if (data.consentAccepted) {
+            voterData.consentAccepted = true;
+            voterData.consentAt = selectedVoter?.consentAt ?? new Date().toISOString();
+            voterData.consentChannel = selectedVoter?.consentChannel ?? 'promotor';
+        }
+
+        // Reclamo en trámite → votante inactivo (bloqueo de uso). "Resuelto" lo
+        // reactiva. "Sin reclamo" limpia los campos del reclamo.
+        const claim = data.claimStatus;
+        if (claim === 'reclamo') {
+            voterData.claimStatus = 'reclamo';
+            voterData.claimUpdatedAt = new Date().toISOString();
+            voterData.status = 'inactivo';
+        } else if (claim === 'resuelto') {
+            voterData.claimStatus = 'resuelto';
+            voterData.claimUpdatedAt = new Date().toISOString();
+            voterData.status = 'activo';
+        } else {
+            voterData.claimStatus = null;
+            voterData.claimNote = null;
+            voterData.claimUpdatedAt = null;
+        }
 
         if (geocodeResult && geocodeResult.latitude && geocodeResult.longitude) {
             voterData.latitude = geocodeResult.latitude;
@@ -293,25 +369,31 @@ export default function VotersPage() {
                 description: "No se pudo obtener la ubicación. El votante se guardará sin coordenadas.",
             });
         }
-        
-        if (selectedVoter) {
-            setDocumentNonBlocking(doc(votersCollectionRef, selectedVoter.id), voterData, { merge: true });
-            logAuditEvent(currentUser, 'voter:update', { voterId: selectedVoter.id, name: `${data.firstName} ${data.lastName}` });
-        } else {
-            const newVoterData = {
-                ...voterData,
-                status: 'activo' as const,
-                registrationDate: new Date().toISOString(),
-            };
-            const docRef = await addDoc(votersCollectionRef, newVoterData);
-            logAuditEvent(currentUser, 'voter:create', { voterId: docRef.id, name: `${data.firstName} ${data.lastName}` });
+
+        if (!selectedVoter) {
+            voterData.status = (voterData.status as 'activo' | 'inactivo') ?? 'activo';
+            voterData.registrationDate = new Date().toISOString();
         }
 
+        // Guardado server-side: cifra documento/teléfono, calcula índice ciego,
+        // valida duplicados y escribe con el Admin SDK (aislado por tenant).
+        const result = await saveVoter(
+            { id: selectedVoter?.id, idNumber, phone, data: voterData },
+            idToken,
+            getImpersonatedTenantId()
+        );
+        if (result.error || !result.id) {
+            // Duplicado u otro error de validación: no cerramos el formulario.
+            toast({ variant: "destructive", title: "No se pudo guardar", description: result.error || "Revisa los datos e inténtalo de nuevo." });
+            return;
+        }
+
+        logAuditEvent(currentUser, selectedVoter ? 'voter:update' : 'voter:create', { voterId: result.id, name: `${data.firstName} ${data.lastName}` });
         toast({
             title: selectedVoter ? "Votante Actualizado" : "Votante Registrado",
             description: `El votante ${data.firstName} ${data.lastName} ha sido guardado exitosamente.`,
         });
-
+        setIsFormOpen(false);
     } catch (error) {
         console.error("Error saving voter:", error);
         toast({
@@ -319,8 +401,6 @@ export default function VotersPage() {
             title: "Error al Guardar",
             description: "No se pudo guardar la información del votante.",
         });
-    } finally {
-        setIsFormOpen(false);
     }
   };
 
@@ -346,9 +426,10 @@ export default function VotersPage() {
             <VoterForm
               voter={selectedVoter}
               promoters={promoters}
-              allVoters={votersData || []}
               campaigns={(campaigns || []).filter(c => c.status !== 'Archivada')}
               lists={lists}
+              initialIdNumber={revealed.idNumber}
+              initialPhone={revealed.phone}
               onSubmit={handleFormSubmit}
               onCancel={() => setIsFormOpen(false)}
             />
@@ -437,7 +518,7 @@ export default function VotersPage() {
                       </TableCell>
                     )}
                     <TableCell className="font-medium">{`${voter.firstName} ${voter.lastName}`}</TableCell>
-                    <TableCell>{`${voter.idType}: ${voter.idNumber}`}</TableCell>
+                    <TableCell>{`${voter.idType}: ${voter.idNumberMask ?? maskIdNumberValue(voter.idNumber)}`}</TableCell>
                     <TableCell>{getCityName(voter.cityId)}</TableCell>
                     <TableCell>{voter.vereda}</TableCell>
                     <TableCell>{getPromoterName(voter.promoterId)}</TableCell>
@@ -452,7 +533,7 @@ export default function VotersPage() {
                                  variant="ghost"
                                  size="icon"
                                  disabled={!!voter.userId}
-                                 onClick={() => setVoterToConvert(voter)}
+                                 onClick={() => handleConvertOpen(voter)}
                                >
                                  <UserPlus className={`h-4 w-4 ${voter.userId ? 'text-muted-foreground' : 'text-primary'}`} />
                                </Button>
@@ -540,8 +621,8 @@ export default function VotersPage() {
                   firstName: voterToConvert.firstName,
                   lastName: voterToConvert.lastName,
                   idType: voterToConvert.idType,
-                  idNumber: voterToConvert.idNumber,
-                  phone: voterToConvert.phone ?? '',
+                  idNumber: convertReveal.idNumber ?? voterToConvert.idNumber ?? '',
+                  phone: convertReveal.phone ?? voterToConvert.phone ?? '',
                   email: voterToConvert.email ?? '',
                   cityIds: [voterToConvert.cityId],
                   campaignIds: voterToConvert.campaignId ? [voterToConvert.campaignId] : [],

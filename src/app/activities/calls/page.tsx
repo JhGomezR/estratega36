@@ -39,10 +39,13 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
-import { useUser, useCollection, useFirestore, useMemoFirebase } from "@/firebase"
+import { useUser, useCollection, useFirestore, useMemoFirebase, useAuth } from "@/firebase"
 import { collection, doc, writeBatch } from "firebase/firestore"
 import type { Call, Voter, User } from "@/lib/types"
 import { CallForm } from "@/components/call-form"
+import { revealVoterPii } from "@/app/voters/actions"
+import { maskPhoneValue } from "@/lib/pii-mask"
+import { getImpersonatedTenantId } from "@/firebase/tenant-db"
 import { setDocumentNonBlocking } from "@/firebase/non-blocking-updates"
 import { format } from "date-fns"
 import { useToast } from "@/hooks/use-toast"
@@ -71,6 +74,7 @@ export default function CallsPage() {
   const firestore = useFirestore();
   const { toast } = useToast();
   const { user: currentUser } = useUser();
+  const auth = useAuth();
 
   const callsCollectionRef = useMemoFirebase(() => firestore ? collection(firestore, `calls`) : null, [firestore]);
   const votersCollectionRef = useMemoFirebase(() => firestore ? collection(firestore, `voters`) : null, [firestore]);
@@ -150,9 +154,42 @@ export default function CallsPage() {
     syncCallList();
   }, [voters, callsData, firestore, toast, callsCollectionRef, currentUser]);
 
+  // Teléfonos en claro revelados por el servidor (solo roles autorizados — p. ej.
+  // quien llama, con enmascaramiento desactivado). Sin autorización, se muestra
+  // la máscara y no se puede marcar.
+  const [revealedPhones, setRevealedPhones] = React.useState<Record<string, string>>({});
+  React.useEffect(() => {
+    if (!voters || voters.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await auth?.currentUser?.getIdToken();
+        if (!idToken) return;
+        const ids = voters.map(v => v.id);
+        const out: Record<string, string> = {};
+        for (let i = 0; i < ids.length; i += 500) {
+          const res = await revealVoterPii(ids.slice(i, i + 500), idToken, getImpersonatedTenantId());
+          if (res.data) {
+            for (const [k, val] of Object.entries(res.data)) {
+              if (val.phone) out[k] = val.phone;
+            }
+          }
+        }
+        if (!cancelled) setRevealedPhones(out);
+      } catch { /* sin revelar: queda enmascarado */ }
+    })();
+    return () => { cancelled = true; };
+  }, [voters, auth]);
+
   const getVoterInfo = React.useCallback((voterId: string) => {
     return voters?.find(v => v.id === voterId);
   }, [voters]);
+
+  // Teléfono a mostrar: el revelado (autorizado) o la máscara.
+  const voterPhoneDisplay = React.useCallback((v?: Voter) => {
+    if (!v) return '';
+    return revealedPhones[v.id] ?? v.phoneMask ?? maskPhoneValue(v.phone) ?? '';
+  }, [revealedPhones]);
   
   const getUserName = React.useCallback((userId?: string) => {
     if (!userId) return '';
@@ -170,7 +207,8 @@ export default function CallsPage() {
       const lowercasedQuery = searchQuery.toLowerCase();
 
       const nameMatch = voter ? `${voter.firstName} ${voter.lastName}`.toLowerCase().includes(lowercasedQuery) : false;
-      const phoneMatch = voter?.phone ? voter.phone.toLowerCase().includes(lowercasedQuery) : false;
+      const revealedPhone = voter ? revealedPhones[voter.id] : undefined;
+      const phoneMatch = revealedPhone ? revealedPhone.toLowerCase().includes(lowercasedQuery) : false;
       const statusMatch = statusLabels[call.status].toLowerCase().includes(lowercasedQuery);
       const userMatch = getUserName(call.userId).toLowerCase().includes(lowercasedQuery);
 
@@ -186,7 +224,7 @@ export default function CallsPage() {
       if (b.callDate) return 1;
       return 0;
     });
-  }, [calls, searchQuery, getVoterInfo, getUserName]);
+  }, [calls, searchQuery, getVoterInfo, getUserName, revealedPhones]);
 
   const paginatedCalls = React.useMemo(() => {
     const startIndex = (currentPage - 1) * CALLS_PER_PAGE;
@@ -375,7 +413,7 @@ export default function CallsPage() {
                   return (
                     <TableRow key={call.id} className={isLocked ? 'bg-muted/50' : ''}>
                       <TableCell className="font-medium">{voter ? `${voter.firstName} ${voter.lastName}` : 'Votante no encontrado'}</TableCell>
-                      <TableCell>{voter?.phone || 'N/A'}</TableCell>
+                      <TableCell>{voterPhoneDisplay(voter) || 'N/A'}</TableCell>
                       <TableCell>
                         <Select
                             value={call.status}
@@ -503,7 +541,7 @@ export default function CallsPage() {
                 <Separator />
                 <div className="grid grid-cols-3 items-center gap-4">
                     <span className="font-semibold text-sm">Teléfono:</span>
-                    <p className="col-span-2 text-sm text-muted-foreground">{getVoterInfo(selectedCall.voterId)?.phone || 'N/A'}</p>
+                    <p className="col-span-2 text-sm text-muted-foreground">{voterPhoneDisplay(getVoterInfo(selectedCall.voterId)) || 'N/A'}</p>
                 </div>
                 <Separator />
                 <div className="grid grid-cols-3 items-center gap-4">

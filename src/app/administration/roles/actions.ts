@@ -16,6 +16,9 @@ export interface CreateRoleInput {
   name: string
   permissions: string[]
   status: 'activo' | 'inactivo'
+  /** Enmascaramiento de PII (true = enmascarado). Por defecto true. */
+  maskPhone?: boolean
+  maskEmail?: boolean
 }
 
 export async function createRole(
@@ -50,6 +53,9 @@ export async function createRole(
       permissions: data.permissions,
       status: data.status === 'inactivo' ? 'inactivo' : 'activo',
       trash: false,
+      // Privacidad desde el inicio: enmascarado por defecto salvo que el admin lo desactive.
+      maskPhone: data.maskPhone ?? true,
+      maskEmail: data.maskEmail ?? true,
     })
 
     return { id }

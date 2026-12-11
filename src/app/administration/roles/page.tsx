@@ -114,7 +114,13 @@ export default function RolesPage() {
     if (selectedRole) {
       // Editar sigue en cliente (no aumenta el conteo de roles).
       setDocumentNonBlocking(doc(rolesCollectionRef, selectedRole.id), data, { merge: true });
-      logAuditEvent(currentUser, 'role:update', { roleId: selectedRole.id, name: data.name });
+      // Se registra el cambio de enmascaramiento (trazabilidad de privacidad).
+      logAuditEvent(currentUser, 'role:update', {
+        roleId: selectedRole.id,
+        name: data.name,
+        maskPhone: data.maskPhone,
+        maskEmail: data.maskEmail,
+      });
       toast({ title: "Rol Actualizado", description: "Los cambios han sido guardados." });
     } else {
       // Crear va por Server Action para hacer cumplir el límite del plan.
@@ -124,7 +130,13 @@ export default function RolesPage() {
         return;
       }
       const res = await createRole(
-        { name: data.name, permissions: data.permissions, status: data.status },
+        {
+          name: data.name,
+          permissions: data.permissions,
+          status: data.status,
+          maskPhone: data.maskPhone,
+          maskEmail: data.maskEmail,
+        },
         idToken,
         getImpersonatedTenantId()
       );

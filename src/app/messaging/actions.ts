@@ -21,7 +21,16 @@ import {
 import { countSms } from '@/lib/sms-segments';
 import { monthKeyTZ } from '@/lib/tz';
 import { logAudit } from '@/lib/audit-log';
+import { decryptPii } from '@/lib/pii-crypto';
 import type { SmsMessage } from '@/lib/types';
+
+/** Teléfono en claro de un votante: descifra `phoneEnc` o cae al legacy `phone`. */
+function voterPhonePlain(v: { phone?: string; phoneEnc?: string }): string | undefined {
+  if (v.phoneEnc) {
+    try { return decryptPii(v.phoneEnc); } catch { return undefined; }
+  }
+  return v.phone;
+}
 
 export type Audience = {
   type: 'all' | 'campaign' | 'geo';
@@ -96,10 +105,15 @@ async function buildRecipients(ctx: Ctx, audience: Audience, radiusKm?: number):
   const geo = geoFilterFor(audience, radiusKm);
   const phones = new Set<string>();
   snap.docs.forEach((d) => {
-    const v = d.data() as { phone?: string; status?: string; latitude?: number; longitude?: number };
+    const v = d.data() as {
+      phone?: string; phoneEnc?: string; status?: string; latitude?: number; longitude?: number;
+      optOut?: boolean; claimStatus?: string;
+    };
     if (v.status === 'inactivo') return;
+    // Opt-out (respondió "SALIR"/baja) o reclamo en trámite: excluidos de envíos.
+    if (v.optOut === true || v.claimStatus === 'reclamo') return;
     if (!withinGeo(geo, v.latitude, v.longitude)) return;
-    const p = normalizePhone(v.phone);
+    const p = normalizePhone(voterPhonePlain(v));
     if (p) phones.add(p);
   });
   return [...phones];
@@ -121,11 +135,14 @@ async function buildRecipientsWithVars(
   const seen = new Set<string>();
   snap.docs.forEach((d) => {
     const v = d.data() as {
-      phone?: string; status?: string; firstName?: string; lastName?: string; latitude?: number; longitude?: number;
+      phone?: string; phoneEnc?: string; status?: string; firstName?: string; lastName?: string;
+      latitude?: number; longitude?: number; optOut?: boolean; claimStatus?: string;
     };
     if (v.status === 'inactivo') return;
+    // Opt-out o reclamo en trámite: excluidos de envíos.
+    if (v.optOut === true || v.claimStatus === 'reclamo') return;
     if (!withinGeo(geo, v.latitude, v.longitude)) return;
-    const p = normalizePhone(v.phone);
+    const p = normalizePhone(voterPhonePlain(v));
     if (!p || seen.has(p)) return;
     seen.add(p);
     out.push({ phone: p, variables: { nombre: v.firstName || '', apellido: v.lastName || '' } });

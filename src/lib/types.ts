@@ -69,10 +69,22 @@ export type LegalAcceptance = WithId<{
     kind: LegalDocKind;
     country: LegalCountryCode;
     version: number;
-    /** Hash del contenido aceptado (valor probatorio). */
+    /** Hash del contenido (plantilla) aceptado (valor probatorio). */
     contentHash?: string;
     acceptedByUid: string;
     acceptedByName: string;
+    /** Correo del firmante (identificación del firmante). */
+    acceptedByEmail?: string;
+    /** Documento de identidad del firmante (identificación del firmante). */
+    acceptedByDocument?: string;
+    /** IP pública desde donde se aceptó (capturada en el servidor). */
+    ipAddress?: string;
+    /** User-Agent del navegador/dispositivo desde donde se aceptó. */
+    userAgent?: string;
+    /** Copia exacta del HTML renderizado (variables sustituidas) que vio el firmante. */
+    renderedHtmlSnapshot?: string;
+    /** SHA-256 del `renderedHtmlSnapshot` (integridad del texto aceptado). */
+    renderedHash?: string;
     acceptedAt: string;
 }>;
 
@@ -123,9 +135,21 @@ export type Voter = WithId<{
   lastName: string;
   age: number;
   idType: string;
-  idNumber: string;
+  /**
+   * Documento y teléfono: CIFRADOS a nivel de campo (AES-256-GCM) + índice
+   * ciego (HMAC) para dedupe/búsqueda, y una MÁSCARA en claro para mostrar sin
+   * descifrar. Los campos `idNumber`/`phone` en claro son LEGACY (pre-migración):
+   * tras la migración quedan ausentes y se usan los `*Enc`/`*Hash`/`*Mask`.
+   */
+  idNumber?: string;        // legacy (plano) — no usar para datos nuevos
+  idNumberEnc?: string;     // base64(iv|tag|ciphertext)
+  idNumberHash?: string;    // HMAC-SHA256 del documento normalizado (dedupe/búsqueda)
+  idNumberMask?: string;    // p. ej. "12***789" (display)
   email?: string;
-  phone?: string;
+  phone?: string;           // legacy (plano) — no usar para datos nuevos
+  phoneEnc?: string;
+  phoneHash?: string;
+  phoneMask?: string;
   countryId: string;
   departmentId: string;
   cityId: string;
@@ -146,6 +170,34 @@ export type Voter = WithId<{
    * propia descendencia), no como hoja de votante.
    */
   userId?: string;
+
+  // --- Cumplimiento: consentimiento del titular (manejo especial/político) ---
+  /** El titular autorizó el tratamiento de sus datos. */
+  consentAccepted?: boolean;
+  /** Fecha/hora (ISO) en que se registró la autorización. */
+  consentAt?: string;
+  /** Canal por el que se capturó la autorización: web, app, promotor, caseo. */
+  consentChannel?: string;
+
+  // --- Cumplimiento: reclamo / solicitud de baja en trámite ---
+  /**
+   * Estado de reclamo del titular. Si es `'reclamo'`, el votante queda en
+   * `status: 'inactivo'`, se EXCLUYE de mensajería y segmentación, y su PII se
+   * ENMASCARA para todos (bloqueo de uso) mientras se resuelve.
+   */
+  claimStatus?: 'reclamo' | 'resuelto';
+  /** Nota del reclamo (motivo / referencia). */
+  claimNote?: string;
+  /** Fecha/hora (ISO) de la última actualización del reclamo. */
+  claimUpdatedAt?: string;
+
+  /**
+   * Opt-out de comunicaciones (respondió "SALIR"/baja). Si es `true`, el
+   * votante NO recibe SMS/WhatsApp ni aparece en listas de envío.
+   */
+  optOut?: boolean;
+  /** Fecha/hora (ISO) del opt-out. */
+  optOutAt?: string;
 }>;
 
 export type Investor = {
@@ -282,6 +334,14 @@ export type Role = WithId<{
   permissions: string[];
   status: 'activo' | 'inactivo';
   trash?: boolean;
+  /**
+   * Enmascaramiento de PII en pantalla para este rol. `true` (o ausente) =
+   * ENMASCARADO por defecto (el rol ve `300***4567` / `a***@dominio`). El
+   * administrador del tenant puede desactivarlo para los roles que considere.
+   * Los administradores/operadores nunca se enmascaran.
+   */
+  maskPhone?: boolean;
+  maskEmail?: boolean;
 }>;
 
 export const permissionGroups: Record<string, readonly string[]> = {

@@ -41,12 +41,15 @@ export function LegalDocumentsPanel({ onAccepted }: { onAccepted?: () => void })
   const { data: docs, isLoading: docsLoading } = useCollection<TenantLegalDocument>(docsRef);
 
   const [accepting, setAccepting] = React.useState(false);
-  const [confirmChecked, setConfirmChecked] = React.useState(false);
+  // Consentimiento GRANULAR: una casilla por documento (no una sola para todo).
+  const [checked, setChecked] = React.useState<Record<string, boolean>>({});
 
   const sortedDocs = React.useMemo(
     () => [...(docs || [])].sort((a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9)),
     [docs]
   );
+
+  const allChecked = sortedDocs.length > 0 && sortedDocs.every((d) => checked[d.id]);
 
   const renderParams = React.useMemo(
     () =>
@@ -145,18 +148,25 @@ export function LegalDocumentsPanel({ onAccepted }: { onAccepted?: () => void })
 
       {!accepted && isAdmin && (
         <div className="space-y-3 rounded-lg border bg-card p-4">
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={confirmChecked}
-              onChange={(e) => setConfirmChecked(e.target.checked)}
-            />
-            <span>
-              En representación de <strong>{settings.companyName}</strong>, declaro haber leído y acepto el consentimiento de tratamiento de datos de manejo especial y el contrato de prestación de servicios, asumiendo la responsabilidad exclusiva por el tratamiento de los datos.
-            </span>
-          </label>
-          <Button onClick={handleAccept} disabled={!confirmChecked || accepting}>
+          <p className="text-sm">
+            En representación de <strong>{settings.companyName}</strong>, declaro haber leído y acepto
+            cada uno de los siguientes documentos, asumiendo la responsabilidad exclusiva por el
+            tratamiento de los datos:
+          </p>
+          {sortedDocs.map((d) => (
+            <label key={d.id} className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={!!checked[d.id]}
+                onChange={(e) => setChecked((prev) => ({ ...prev, [d.id]: e.target.checked }))}
+              />
+              <span>
+                Acepto el <strong>{d.title}</strong> <span className="text-muted-foreground">(v{d.version})</span>.
+              </span>
+            </label>
+          ))}
+          <Button onClick={handleAccept} disabled={!allChecked || accepting}>
             {accepting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Aceptar documentos
           </Button>

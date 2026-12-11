@@ -41,6 +41,9 @@ const roleFormSchema = z.object({
   permissions: z.array(z.string()).min(1, "Debes seleccionar al menos un permiso."),
   status: z.enum(['activo', 'inactivo']),
   trash: z.boolean().optional(),
+  // Enmascaramiento de PII en pantalla (true = enmascarado). Por defecto ON.
+  maskPhone: z.boolean(),
+  maskEmail: z.boolean(),
 });
 
 type RoleFormValues = z.infer<typeof roleFormSchema>;
@@ -80,6 +83,10 @@ export function RoleForm({ role, onSubmit, onCancel }: RoleFormProps) {
       permissions: role?.permissions ?? [],
       status: role?.status ?? 'activo',
       trash: role?.trash ?? false,
+      // Por defecto ENMASCARADO (true) para roles nuevos y para roles antiguos
+      // sin el campo (retrocompatibilidad): privacidad desde el inicio.
+      maskPhone: role?.maskPhone ?? true,
+      maskEmail: role?.maskEmail ?? true,
     },
   });
 
@@ -247,6 +254,49 @@ export function RoleForm({ role, onSubmit, onCancel }: RoleFormProps) {
                     render={() => (
                         <FormItem>
                              <FormMessage className="mt-4" />
+                        </FormItem>
+                    )}
+                />
+            </CardContent>
+        </Card>
+
+        <Card>
+            <CardHeader>
+                <CardTitle>Privacidad de datos (enmascaramiento)</CardTitle>
+                <FormDescription>
+                    Con el enmascaramiento activado, este rol verá los datos parcialmente ocultos
+                    (p. ej. <span className="font-mono">300***4567</span> / <span className="font-mono">a***@dominio.com</span>).
+                    Por defecto está activado. Los administradores siempre ven el dato completo.
+                </FormDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+                <FormField
+                    control={control}
+                    name="maskPhone"
+                    render={({ field }) => (
+                        <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
+                            <div className="space-y-0.5">
+                                <FormLabel>Enmascarar teléfono</FormLabel>
+                                <FormDescription>Oculta parcialmente el número de teléfono.</FormDescription>
+                            </div>
+                            <FormControl>
+                                <Switch checked={field.value} onCheckedChange={field.onChange} />
+                            </FormControl>
+                        </FormItem>
+                    )}
+                />
+                <FormField
+                    control={control}
+                    name="maskEmail"
+                    render={({ field }) => (
+                        <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
+                            <div className="space-y-0.5">
+                                <FormLabel>Enmascarar correo</FormLabel>
+                                <FormDescription>Oculta parcialmente la dirección de correo.</FormDescription>
+                            </div>
+                            <FormControl>
+                                <Switch checked={field.value} onCheckedChange={field.onChange} />
+                            </FormControl>
                         </FormItem>
                     )}
                 />

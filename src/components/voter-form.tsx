@@ -23,12 +23,20 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useUser, useCollection, useFirestore, useMemoFirebase } from "@/firebase"
+import { usePermissions } from "@/hooks/usePermissions"
+import { resolveMasking, maskPhoneValue, maskEmailValue, maskIdNumberValue } from "@/lib/pii-mask"
 import { collection } from "firebase/firestore"
-import { useDebounce } from 'use-debounce';
-import { Loader2 } from "lucide-react"
+import { Loader2, Lock } from "lucide-react"
 import { ScrollArea } from "./ui/scroll-area"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Textarea } from "@/components/ui/textarea"
 
-const getVoterFormSchema = (allVoters: Voter[], currentVoterId?: string) => z.object({
+// El dedupe de documento/teléfono ya NO se hace en el cliente (los valores van
+// cifrados y el navegador no los tiene): lo valida la Server Action `saveVoter`
+// por índice ciego al guardar. Documento y teléfono se exigen solo cuando el
+// rol puede verlos/editarlos (en edición enmascarada quedan opcionales = "sin
+// cambios").
+const getVoterFormSchema = (opts: { idRequired: boolean; phoneRequired: boolean }) => z.object({
   firstName: z.string()
     .min(2, "El nombre debe tener al menos 2 caracteres.")
     .regex(/^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]+(?: [a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]+)*$/, "El nombre solo puede contener letras y un espacio entre palabras."),
@@ -43,12 +51,9 @@ const getVoterFormSchema = (allVoters: Voter[], currentVoterId?: string) => z.ob
       .max(120, "La edad no es válida.")
   ),
   idType: z.string({ required_error: "Debe seleccionar un tipo de documento." }).min(1, "Debe seleccionar un tipo de documento."),
-  idNumber: z.string()
-    .min(5, "El número de documento es requerido.")
-    .regex(/^[a-zA-Z0-9]+$/, "El número de documento solo puede contener letras y números."),
+  idNumber: z.string(),
   email: z.string().email("El correo electrónico no es válido.").optional().or(z.literal('')),
-  phone: z.string()
-    .regex(/^\d{10}$/, "El celular debe contener exactamente 10 números."),
+  phone: z.string(),
   countryId: z.string({ required_error: "Debe seleccionar un país." }).min(1, "Debe seleccionar un país."),
   departmentId: z.string({ required_error: "Debe seleccionar un departamento." }).min(1, "Debe seleccionar un departamento."),
   cityId: z.string({ required_error: "Debe seleccionar una ciudad." }).min(1, "Debe seleccionar una ciudad."),
@@ -57,30 +62,27 @@ const getVoterFormSchema = (allVoters: Voter[], currentVoterId?: string) => z.ob
   sector: z.string({ required_error: "El sector de trabajo es obligatorio." }).min(1, "El sector de trabajo es obligatorio."),
   promoterId: z.string().optional(),
   campaignId: z.string().optional(),
+  // Consentimiento del titular (manejo especial/político): OBLIGATORIO.
+  consentAccepted: z.boolean().refine((v) => v === true, {
+    message: "Debes registrar que el titular autorizó el tratamiento de sus datos.",
+  }),
+  // Reclamo / solicitud de baja en trámite.
+  claimStatus: z.enum(['ninguno', 'reclamo', 'resuelto']),
+  claimNote: z.string().max(500, "Máximo 500 caracteres.").optional().or(z.literal('')),
 }).superRefine((data, ctx) => {
-    if (data.idNumber) {
-      const isDuplicate = allVoters.some(
-        (v) => v.idNumber === data.idNumber && v.id !== currentVoterId
-      );
-      if (isDuplicate) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Este número de documento ya está registrado.",
-          path: ["idNumber"],
-        });
-      }
+    if (opts.idRequired && !/^[a-zA-Z0-9]{5,}$/.test((data.idNumber || '').trim())) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "El número de documento es requerido (mín. 5, solo letras y números).",
+        path: ["idNumber"],
+      });
     }
-    if (data.phone) {
-      const isDuplicate = allVoters.some(
-        (v) => v.phone === data.phone && v.id !== currentVoterId
-      );
-      if (isDuplicate) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Este número de celular ya está registrado.",
-          path: ["phone"],
-        });
-      }
+    if (opts.phoneRequired && !/^\d{10}$/.test((data.phone || '').trim())) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "El celular debe contener exactamente 10 números.",
+        path: ["phone"],
+      });
     }
 });
 
@@ -90,19 +92,44 @@ export type VoterFormValues = z.infer<ReturnType<typeof getVoterFormSchema>>;
 interface VoterFormProps {
   voter?: Voter | null;
   promoters: User[];
-  allVoters: Voter[];
+  /** Ya no se usa para dedupe (se hace en servidor); se conserva por compat. */
+  allVoters?: Voter[];
   campaigns: Campaign[];
   lists: Record<string, ManagedList | undefined>;
+  /** Documento/teléfono en claro, revelados por el servidor para roles autorizados (edición). */
+  initialIdNumber?: string;
+  initialPhone?: string;
   onSubmit: (data: VoterFormValues, cityName: string, departmentName: string, countryName: string) => void;
   onCancel: () => void;
 }
 
-export function VoterForm({ voter, promoters, allVoters, campaigns, lists, onSubmit, onCancel }: VoterFormProps) {
+export function VoterForm({ voter, promoters, campaigns, lists, initialIdNumber, initialPhone, onSubmit, onCancel }: VoterFormProps) {
   const firestore = useFirestore();
   const { user: currentUser } = useUser();
+  const { role, isAdmin } = usePermissions();
   const [isSaving, setIsSaving] = React.useState(false);
 
-  const voterFormSchema = getVoterFormSchema(allVoters, voter?.id);
+  // Enmascaramiento de PII en pantalla: por rol (default enmascarado) y, si el
+  // votante tiene reclamo en trámite, para TODOS (bloqueo de uso). Solo aplica al
+  // EDITAR un votante existente; al crear se capturan los datos normalmente.
+  // El DOCUMENTO (cédula) es más sensible: solo los administradores lo ven/editan.
+  const reclamoMask = voter?.claimStatus === 'reclamo';
+  const masking = resolveMasking(role, isAdmin);
+  const phoneMasked = !!voter && (masking.maskPhone || reclamoMask);
+  const emailMasked = !!voter && (masking.maskEmail || reclamoMask);
+  const idMasked = !!voter && (!isAdmin || reclamoMask);
+
+  // Documento/teléfono van cifrados: valores en claro solo si el servidor los
+  // reveló (roles autorizados). Máscaras para mostrar sin descifrar.
+  const idInitial = initialIdNumber ?? "";
+  const phoneInitial = initialPhone ?? "";
+  const idDisplayMask = voter?.idNumberMask ?? maskIdNumberValue(voter?.idNumber);
+  const phoneDisplayMask = voter?.phoneMask ?? maskPhoneValue(voter?.phone);
+
+  const voterFormSchema = React.useMemo(
+    () => getVoterFormSchema({ idRequired: !idMasked, phoneRequired: !phoneMasked }),
+    [idMasked, phoneMasked]
+  );
 
   const form = useForm<VoterFormValues>({
     resolver: zodResolver(voterFormSchema),
@@ -112,9 +139,9 @@ export function VoterForm({ voter, promoters, allVoters, campaigns, lists, onSub
       lastName: voter?.lastName ?? "",
       age: voter?.age ?? 18,
       idType: voter?.idType ?? "",
-      idNumber: voter?.idNumber ?? "",
+      idNumber: idInitial,
       email: voter?.email ?? "",
-      phone: voter?.phone ?? "",
+      phone: phoneInitial,
       countryId: voter?.countryId ?? "",
       departmentId: voter?.departmentId ?? "",
       cityId: voter?.cityId ?? "",
@@ -123,39 +150,18 @@ export function VoterForm({ voter, promoters, allVoters, campaigns, lists, onSub
       sector: voter?.sector ?? "",
       promoterId: voter?.promoterId ?? currentUser?.uid,
       campaignId: voter?.campaignId ?? "",
+      consentAccepted: voter?.consentAccepted ?? false,
+      claimStatus: voter?.claimStatus ?? 'ninguno',
+      claimNote: voter?.claimNote ?? "",
     },
   });
   
   const selectedCountryId = form.watch("countryId");
   const selectedDepartmentId = form.watch("departmentId");
-  const idNumberValue = form.watch("idNumber");
-  const phoneValue = form.watch("phone");
 
-  const [debouncedIdNumber] = useDebounce(idNumberValue, 500);
-  const [debouncedPhone] = useDebounce(phoneValue, 500);
-
-  React.useEffect(() => {
-    if (debouncedIdNumber) {
-      const isDuplicate = allVoters.some(v => v.idNumber === debouncedIdNumber && v.id !== voter?.id);
-      if (isDuplicate) {
-        form.setError("idNumber", { type: "manual", message: "Este número de documento ya está registrado." });
-      } else {
-        form.clearErrors("idNumber");
-      }
-    }
-  }, [debouncedIdNumber, allVoters, voter?.id, form]);
-
-  React.useEffect(() => {
-    if (debouncedPhone) {
-      const isDuplicate = allVoters.some(v => v.phone === debouncedPhone && v.id !== voter?.id);
-      if (isDuplicate) {
-        form.setError("phone", { type: "manual", message: "Este número de celular ya está registrado." });
-      } else {
-        form.clearErrors("phone");
-      }
-    }
-  }, [debouncedPhone, allVoters, voter?.id, form]);
-
+  // El dedupe de documento/teléfono lo valida la Server Action `saveVoter` al
+  // guardar (índice ciego en servidor); aquí ya no se compara en el cliente
+  // porque los valores van cifrados.
 
   const countriesRef = useMemoFirebase(() => firestore ? collection(firestore, 'countries') : null, [firestore]);
   const { data: countries, isLoading: countriesLoading } = useCollection<Country>(countriesRef);
@@ -170,14 +176,19 @@ export function VoterForm({ voter, promoters, allVoters, campaigns, lists, onSub
     if (voter) {
         form.reset({
             ...voter,
+            idNumber: idInitial,
+            phone: phoneInitial,
             countryId: voter.countryId || "",
             departmentId: voter.departmentId || "",
             cityId: voter.cityId || "",
             sector: voter.sector || "",
             age: voter.age || 18,
+            consentAccepted: voter.consentAccepted ?? false,
+            claimStatus: voter.claimStatus ?? 'ninguno',
+            claimNote: voter.claimNote ?? "",
         });
     }
-  }, [voter, form]);
+  }, [voter, form, idInitial, phoneInitial]);
 
   React.useEffect(() => {
     if (form.getValues('countryId') !== selectedCountryId) {
@@ -305,8 +316,17 @@ export function VoterForm({ voter, promoters, allVoters, campaigns, lists, onSub
                   <FormItem>
                     <FormLabel>Número de Documento</FormLabel>
                     <FormControl>
+                    {idMasked ? (
+                      <Input readOnly disabled className="font-mono" value={idDisplayMask || "—"} />
+                    ) : (
                       <Input placeholder="Ej: 123456789" {...field} />
+                    )}
                     </FormControl>
+                    {idMasked && (
+                      <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Lock className="h-3 w-3" /> Documento cifrado. Solo un administrador puede verlo/editarlo.
+                      </p>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -321,8 +341,22 @@ export function VoterForm({ voter, promoters, allVoters, campaigns, lists, onSub
                     <FormItem>
                         <FormLabel>Correo Electrónico (Opcional)</FormLabel>
                         <FormControl>
-                        <Input type="email" placeholder="ejemplo@correo.com" {...field} />
+                        {emailMasked ? (
+                          <Input
+                            readOnly
+                            disabled
+                            className="font-mono"
+                            value={maskEmailValue(voter?.email) || "—"}
+                          />
+                        ) : (
+                          <Input type="email" placeholder="ejemplo@correo.com" {...field} />
+                        )}
                         </FormControl>
+                        {emailMasked && (
+                          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <Lock className="h-3 w-3" /> Dato enmascarado por tu rol.
+                          </p>
+                        )}
                         <FormMessage />
                     </FormItem>
                     )}
@@ -334,8 +368,22 @@ export function VoterForm({ voter, promoters, allVoters, campaigns, lists, onSub
                     <FormItem>
                         <FormLabel>Celular</FormLabel>
                         <FormControl>
-                        <Input placeholder="Ej: 3001234567" {...field} />
+                        {phoneMasked ? (
+                          <Input
+                            readOnly
+                            disabled
+                            className="font-mono"
+                            value={phoneDisplayMask || "—"}
+                          />
+                        ) : (
+                          <Input placeholder="Ej: 3001234567" {...field} />
+                        )}
                         </FormControl>
+                        {phoneMasked && (
+                          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <Lock className="h-3 w-3" /> Dato enmascarado por tu rol.
+                          </p>
+                        )}
                         <FormMessage />
                     </FormItem>
                     )}
@@ -488,6 +536,69 @@ export function VoterForm({ voter, promoters, allVoters, campaigns, lists, onSub
                     )}
                 />
             </div>
+
+            {/* Reclamo / baja en trámite: al marcar "Reclamo", el votante pasa a
+                inactivo, se excluye de mensajería/segmentación y su PII se enmascara. */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 rounded-lg border p-4">
+                <FormField
+                    control={form.control}
+                    name="claimStatus"
+                    render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>Reclamo / solicitud de baja</FormLabel>
+                            <Select onValueChange={field.onChange} value={field.value}>
+                                <FormControl>
+                                    <SelectTrigger><SelectValue /></SelectTrigger>
+                                </FormControl>
+                                <SelectContent>
+                                    <SelectItem value="ninguno">Sin reclamo</SelectItem>
+                                    <SelectItem value="reclamo">Reclamo en trámite</SelectItem>
+                                    <SelectItem value="resuelto">Resuelto</SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <p className="text-xs text-muted-foreground">
+                                "Reclamo en trámite" inactiva al votante, lo excluye de envíos y enmascara sus datos.
+                            </p>
+                            <FormMessage />
+                        </FormItem>
+                    )}
+                />
+                <FormField
+                    control={form.control}
+                    name="claimNote"
+                    render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>Nota del reclamo (opcional)</FormLabel>
+                            <FormControl>
+                                <Textarea rows={2} placeholder="Motivo o referencia del reclamo…" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                        </FormItem>
+                    )}
+                />
+            </div>
+
+            {/* Consentimiento del titular: OBLIGATORIO para registrar datos de
+                manejo especial (políticos). Casilla NO premarcada en altas nuevas. */}
+            <FormField
+                control={form.control}
+                name="consentAccepted"
+                render={({ field }) => (
+                    <FormItem className="flex flex-row items-start gap-3 rounded-lg border p-4">
+                        <FormControl>
+                            <Checkbox checked={field.value} onCheckedChange={field.onChange} className="mt-1" />
+                        </FormControl>
+                        <div className="space-y-1 leading-snug">
+                            <FormLabel className="font-normal">
+                                Declaro que el titular <strong>autorizó</strong> el tratamiento de sus datos personales
+                                (de manejo especial / políticos), de forma previa, expresa e informada, conforme a la
+                                política de tratamiento de datos de la campaña.
+                            </FormLabel>
+                            <FormMessage />
+                        </div>
+                    </FormItem>
+                )}
+            />
           </div>
         </ScrollArea>
         <div className="flex justify-end gap-2 p-6 pt-4 border-t mt-auto">

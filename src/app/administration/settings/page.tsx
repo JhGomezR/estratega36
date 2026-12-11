@@ -12,11 +12,14 @@ import {
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
-import { useFirestore, useMemoFirebase, useDoc, useCollection, useUser } from "@/firebase"
+import { useFirestore, useMemoFirebase, useDoc, useCollection, useUser, useAuth } from "@/firebase"
 import { doc, collection } from "firebase/firestore"
 import type { BrandingSettings, ManagedList } from "@/lib/types"
-import { Loader2, PlusCircle, Trash2, Upload } from "lucide-react"
+import { Loader2, PlusCircle, Trash2, Upload, ShieldCheck } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
+import { usePermissions } from "@/hooks/usePermissions"
+import { getImpersonatedTenantId } from "@/firebase/tenant-db"
+import { migrateVotersPii } from "@/app/voters/actions"
 import { setDocumentNonBlocking } from "@/firebase/non-blocking-updates"
 import Image from "next/image"
 import { Separator } from "@/components/ui/separator"
@@ -140,8 +143,33 @@ const defaultLists: Record<string, string[]> = {
 export default function SettingsPage() {
   const firestore = useFirestore();
   const { user: currentUser } = useUser();
+  const auth = useAuth();
+  const { isAdmin } = usePermissions();
   const { toast } = useToast();
-  
+
+  const [migratingPii, setMigratingPii] = React.useState(false);
+
+  // Cierra la ventana legacy: cifra los votantes que aún tienen documento/
+  // teléfono en claro. Idempotente; solo administradores.
+  const handleMigratePii = async () => {
+    setMigratingPii(true);
+    try {
+      const idToken = await auth?.currentUser?.getIdToken();
+      if (!idToken) throw new Error('Sesión no disponible. Vuelve a iniciar sesión.');
+      const res = await migrateVotersPii(idToken, getImpersonatedTenantId());
+      if (res.error) throw new Error(res.error);
+      if (currentUser) logAuditEvent(currentUser, 'voter:migrate_pii', { migrated: res.migrated ?? 0, scanned: res.scanned ?? 0 });
+      toast({
+        title: 'Cifrado completado',
+        description: `${res.migrated ?? 0} votante(s) cifrados de ${res.scanned ?? 0} revisados.`,
+      });
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'No se pudo cifrar', description: e?.message || 'Inténtalo de nuevo.' });
+    } finally {
+      setMigratingPii(false);
+    }
+  };
+
   const brandingSettingsRef = useMemoFirebase(() => firestore ? doc(firestore, `settings/branding`) : null, [firestore]);
   const { data: brandingSettings, isLoading: brandingLoading } = useDoc<BrandingSettings>(brandingSettingsRef);
   
@@ -370,6 +398,25 @@ export default function SettingsPage() {
             ))}
         </CardContent>
       </Card>
+
+      {isAdmin && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5" /> Seguridad de datos</CardTitle>
+            <CardDescription>
+              Cifra el documento y el teléfono de los votantes registrados antes de esta
+              actualización (los nuevos ya se guardan cifrados). Es seguro ejecutarlo
+              varias veces; solo procesa los que falten.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button onClick={handleMigratePii} disabled={migratingPii}>
+              {migratingPii ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
+              {migratingPii ? 'Cifrando…' : 'Cifrar datos sensibles pendientes'}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

@@ -183,16 +183,22 @@ const CONSENT_HTML_BASE = `
 <h2>12. Encargado y contacto</h2>
 <p>Encargado del tratamiento (proveedor tecnológico): {{proveedor}}, NIT ${PROVIDER_NIT}, correo ${PROVIDER_CONTACT_EMAIL}. Su actuación se limita a operar {{producto}} por cuenta e instrucciones del CLIENTE, bajo deberes de confidencialidad y seguridad.</p>
 
-<h2>13. Transferencias y transmisiones internacionales</h2>
+<h2>13. Datos de la cuenta del administrador (AXCYS como responsable)</h2>
+<p>Respecto de los datos personales del administrador y de los usuarios de la cuenta del CLIENTE que {{proveedor}} trata para crear y operar la cuenta, facturar y prestar soporte (nombre, correo, teléfono y datos de facturación), {{proveedor}} actúa como <strong>RESPONSABLE</strong>. Estos datos se tratan con la finalidad de prestar, facturar y dar soporte al servicio; el titular puede ejercer sus {{derechos}} escribiendo a ${PROVIDER_CONTACT_EMAIL}. Esta función es independiente del rol de ENCARGADO que {{proveedor}} tiene sobre los datos de los titulares/votantes que gestiona el CLIENTE.</p>
+
+<h2>14. Transferencias y transmisiones internacionales</h2>
 <p>Algunos proveedores tecnológicos pueden tratar datos fuera del país. Las transmisiones a encargados se realizan bajo contrato y con garantías adecuadas conforme a {{ley}} y a los estándares aplicables. La región de datos configurada para el CLIENTE es {{regionDatos}}.</p>
 
-<h2>14. Seguridad de la información</h2>
+<h2>15. Seguridad de la información</h2>
 <p>{{producto}} aplica medidas de seguridad apropiadas: <strong>cifrado de grado militar de la información en reposo</strong> y <strong>cifrado en tránsito (TLS)</strong> en todas las etapas, control de acceso por roles y aislamiento de la información de cada cliente. La infraestructura se apoya en proveedores de nube de reconocido prestigio (Google, Amazon Web Services —AWS— o Microsoft Azure), que cumplen estándares internacionales de seguridad.</p>
 
-<h2>15. Cambios y versión</h2>
+<h2>16. Supresión y purga definitiva (hard delete)</h2>
+<p>Cuando finalice la campaña o termine la relación contractual, el CLIENTE puede solicitar —o {{proveedor}} ejecutar por terminación del servicio o por instrucción del CLIENTE— la <strong>supresión definitiva (hard delete)</strong> de los datos. Dicha supresión elimina de forma <strong>irreversible</strong> la base de datos dedicada del CLIENTE y toda la información que contiene (votantes, usuarios, rutas de campo y configuraciones), elimina las cuentas de acceso asociadas y programa la expiración de esos datos en las copias de seguridad, sin perjuicio de los deberes legales de conservación que pudieran aplicar.</p>
+
+<h2>17. Cambios y versión</h2>
 <p>{{proveedor}} puede actualizar estos documentos para reflejar cambios legales o de proceso. Cada cambio genera una <strong>nueva versión</strong> que se almacena, y el CLIENTE deberá <strong>aceptarla nuevamente</strong> para seguir usando la plataforma.</p>
 
-<h2>16. Aceptación</h2>
+<h2>18. Aceptación</h2>
 <p>Al aceptar, {{representante}}, en representación de {{razonSocial}}, declara conocer y aceptar esta política y asumir la responsabilidad exclusiva por el tratamiento de los datos conforme a la normativa de {{pais}}{{fechaAceptacion}}.</p>
 `.trim();
 
@@ -221,10 +227,13 @@ const CONTRACT_HTML_BASE = `
 <h2>8. Transferencias internacionales</h2>
 <p>Cuando proveedores tecnológicos traten datos fuera del país, se aplicarán las garantías adecuadas exigidas por {{ley}} y los estándares internacionales aplicables.</p>
 
-<h2>9. Vigencia y jurisdicción</h2>
+<h2>9. Terminación, supresión y purga de datos (hard delete)</h2>
+<p>Al terminar la relación contractual, o cuando EL CLIENTE elimine su cuenta o {{proveedor}} la elimine por terminación del servicio, {{proveedor}} ejecuta la <strong>supresión definitiva (hard delete)</strong> de la base de datos dedicada del CLIENTE y de toda la información asociada (votantes, usuarios, rutas de campo y configuraciones), elimina las cuentas de acceso y programa la expiración de los datos en las copias de seguridad. La eliminación es <strong>irreversible</strong> y, salvo deber legal de conservación, {{proveedor}} no conserva la información del CLIENTE tras la terminación.</p>
+
+<h2>10. Vigencia y jurisdicción</h2>
 <p>Este contrato rige mientras EL CLIENTE mantenga una suscripción activa. Para su interpretación y cumplimiento, las partes se someten a la legislación y a los tribunales competentes de {{pais}}.</p>
 
-<h2>10. Aceptación</h2>
+<h2>11. Aceptación</h2>
 <p>Al aceptar, {{representante}}, en representación de {{razonSocial}}, declara tener facultades suficientes y aceptar íntegramente los términos de este contrato{{fechaAceptacion}}.</p>
 `.trim();
 
