@@ -18,7 +18,7 @@ import { TableSearch, TablePagination } from '@/components/table-tools';
 import { useToast } from '@/hooks/use-toast';
 import { createPlatformUser, updatePlatformUser, setPlatformUserStatus } from './actions';
 
-const EMPTY = { firstName: '', lastName: '', email: '', password: '', roleId: '', userType: 'axcys' as 'axcys' | 'reseller', phone: '' };
+const EMPTY = { firstName: '', lastName: '', email: '', password: '', roleId: '', userType: 'axcys' as 'axcys' | 'reseller', phone: '', supportEmail: '', website: '' };
 
 const USER_TYPE_LABEL: Record<'axcys' | 'reseller', string> = { axcys: 'AXCYS', reseller: 'Reseller' };
 
@@ -37,7 +37,7 @@ export default function PlatformUsersPage() {
   const [submitting, setSubmitting] = React.useState(false);
 
   const [editTarget, setEditTarget] = React.useState<PlatformUser | null>(null);
-  const [editForm, setEditForm] = React.useState({ firstName: '', lastName: '', userType: 'axcys' as 'axcys' | 'reseller', phone: '' });
+  const [editForm, setEditForm] = React.useState({ firstName: '', lastName: '', userType: 'axcys' as 'axcys' | 'reseller', phone: '', supportEmail: '', website: '' });
   const [savingEdit, setSavingEdit] = React.useState(false);
 
   const usersPaged = usePagedSearch(
@@ -70,6 +70,8 @@ export default function PlatformUsersPage() {
       lastName: u.lastName || '',
       userType: u.userType === 'reseller' ? 'reseller' : 'axcys',
       phone: u.phone || '',
+      supportEmail: u.supportEmail || '',
+      website: u.website || '',
     });
   };
   const saveEdit = async () => {
@@ -161,9 +163,25 @@ export default function PlatformUsersPage() {
               </Select>
             </div>
             <div className="space-y-1">
-              <Label>Teléfono</Label>
-              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="Opcional" />
+              <Label>Teléfono {form.userType === 'reseller' && <span className="text-destructive">*</span>}</Label>
+              <Input
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                placeholder={form.userType === 'reseller' ? 'Obligatorio' : 'Opcional'}
+              />
             </div>
+            {form.userType === 'reseller' && (
+              <>
+                <div className="space-y-1">
+                  <Label>Correo de soporte</Label>
+                  <Input type="email" value={form.supportEmail} onChange={(e) => setForm({ ...form, supportEmail: e.target.value })} placeholder="soporte@reseller.com (opcional)" />
+                </div>
+                <div className="space-y-1">
+                  <Label>Sitio web</Label>
+                  <Input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="reseller.com (opcional)" />
+                </div>
+              </>
+            )}
             <div className="space-y-1 col-span-2">
               <Label>Rol de plataforma</Label>
               <Select value={form.roleId} onValueChange={(v) => setForm({ ...form, roleId: v })}>
@@ -174,7 +192,7 @@ export default function PlatformUsersPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={submitting}>Cancelar</Button>
-            <Button onClick={create} disabled={submitting || !form.roleId}>{submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Crear</Button>
+            <Button onClick={create} disabled={submitting || !form.roleId || (form.userType === 'reseller' && !form.phone.trim())}>{submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Crear</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -198,11 +216,30 @@ export default function PlatformUsersPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1"><Label>Teléfono</Label><Input value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} placeholder="Opcional" /></div>
+            <div className="space-y-1">
+              <Label>Teléfono {editForm.userType === 'reseller' && <span className="text-destructive">*</span>}</Label>
+              <Input
+                value={editForm.phone}
+                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                placeholder={editForm.userType === 'reseller' ? 'Obligatorio' : 'Opcional'}
+              />
+            </div>
+            {editForm.userType === 'reseller' && (
+              <>
+                <div className="space-y-1">
+                  <Label>Correo de soporte</Label>
+                  <Input type="email" value={editForm.supportEmail} onChange={(e) => setEditForm({ ...editForm, supportEmail: e.target.value })} placeholder="soporte@reseller.com (opcional)" />
+                </div>
+                <div className="space-y-1">
+                  <Label>Sitio web</Label>
+                  <Input value={editForm.website} onChange={(e) => setEditForm({ ...editForm, website: e.target.value })} placeholder="reseller.com (opcional)" />
+                </div>
+              </>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditTarget(null)} disabled={savingEdit}>Cancelar</Button>
-            <Button onClick={saveEdit} disabled={savingEdit || editForm.firstName.trim().length < 1}>{savingEdit && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Guardar</Button>
+            <Button onClick={saveEdit} disabled={savingEdit || editForm.firstName.trim().length < 1 || (editForm.userType === 'reseller' && !editForm.phone.trim())}>{savingEdit && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Guardar</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

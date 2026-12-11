@@ -781,6 +781,14 @@ export type PlatformUser = WithId<{
     userType?: 'axcys' | 'reseller';
     /** Teléfono de contacto del operador (visible como contacto de soporte). */
     phone?: string;
+    /**
+     * Correo de soporte propio del reseller (distinto del correo de la cuenta),
+     * visible como contacto de soporte en los tenants terciarios. Solo aplica a
+     * `userType: 'reseller'`.
+     */
+    supportEmail?: string;
+    /** Sitio web del reseller, visible como contacto de soporte terciario. */
+    website?: string;
 }>;
 
 /**

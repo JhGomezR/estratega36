@@ -168,6 +168,8 @@ export async function provisionTenant(
           userType?: string;
           email?: string;
           phone?: string;
+          supportEmail?: string;
+          website?: string;
         })
       : undefined;
     if (!reseller || reseller.userType !== 'reseller') {
@@ -179,10 +181,13 @@ export async function provisionTenant(
       resellerUid,
       resellerName,
     };
+    // Correo de soporte propio del reseller si lo tiene; si no, el de la cuenta.
+    const contactEmail = (reseller.supportEmail || '').trim() || reseller.email;
     resellerContact = {
       name: resellerName,
-      ...(reseller.email ? { email: reseller.email } : {}),
+      ...(contactEmail ? { email: contactEmail } : {}),
       ...(reseller.phone ? { phone: reseller.phone } : {}),
+      ...(reseller.website ? { web: reseller.website } : {}),
     };
   }
 
@@ -279,10 +284,15 @@ export async function provisionTenant(
     });
 
     // Contacto de soporte replicado en la base del tenant: lo lee /soporte.
-    // Primario → AXCYS; terciario → datos denormalizados del reseller.
+    // Primario → config de AXCYS (platformConfig/support); terciario → datos
+    // denormalizados del reseller.
+    const axcysSupportSnap = await adminDb.collection('platformConfig').doc('support').get();
     batch.set(
       db.collection('settings').doc('support'),
-      buildTenantSupportDoc(parsed.supportLevel, resellerContact)
+      buildTenantSupportDoc(parsed.supportLevel, {
+        axcys: axcysSupportSnap.exists ? axcysSupportSnap.data() : undefined,
+        reseller: resellerContact,
+      })
     );
 
     await batch.commit();
