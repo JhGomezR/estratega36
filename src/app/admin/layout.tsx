@@ -13,6 +13,7 @@ import { isOverdue } from '@/lib/billing';
 import type { Tenant, BrandingSettings } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
+import { BrandFooter } from '@/components/layout/brand-footer';
 
 type NavItem = { href: string; label: string; icon: typeof Building2; perm?: string };
 
@@ -165,6 +166,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <LogOut className={cn('h-4 w-4', !collapsed && 'mr-2')} />
             {!collapsed && 'Cerrar sesión'}
           </Button>
+          <BrandFooter className="mt-4" compact={collapsed} />
         </div>
       </aside>
 

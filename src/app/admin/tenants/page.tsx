@@ -5,7 +5,7 @@ import { collection } from 'firebase/firestore';
 import { Loader2, PlusCircle, LogIn, Power, PowerOff, Palette, Trash2, Package, Pencil, Sprout, ShieldCheck, FileCog, Scale } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useMemoFirebase } from '@/firebase';
 import { setImpersonation } from '@/firebase/tenant-db';
-import type { Tenant, Plan } from '@/lib/types';
+import type { Tenant, Plan, PlatformUser } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -40,6 +40,7 @@ const DEFAULT_LOCATION_ID = 'us-central1';
 const EMPTY_CREATE = {
   displayName: '', companyName: '', city: '', country: 'CO', plan: '', billingCycle: 'monthly',
   paymentMethod: 'efectivo', locationId: DEFAULT_LOCATION_ID,
+  supportLevel: 'primario', resellerUid: '',
   representativeFullName: '', representativeIdType: 'CC', representativeIdNumber: '',
   representativePhone: '', representativeEmail: '',
   adminEmail: '', adminPassword: '', adminFullName: '',
@@ -55,6 +56,12 @@ export default function TenantsPage() {
 
   const plansRef = useMemoFirebase(() => collection(defaultDb, 'plans'), [defaultDb]);
   const { data: plans } = useCollection<Plan>(plansRef);
+
+  // Operadores reseller (para el soporte terciario): se eligen de los usuarios
+  // de plataforma cuyo tipo es 'reseller' y están activos.
+  const platformUsersRef = useMemoFirebase(() => collection(defaultDb, 'platformUsers'), [defaultDb]);
+  const { data: platformUsers } = useCollection<PlatformUser>(platformUsersRef);
+  const resellers = (platformUsers || []).filter((u) => u.userType === 'reseller' && u.status !== 'inactivo');
 
   // Municipios disponibles (activos) para el selector de ciudad.
   const { names: cityNames } = useActiveCities();
@@ -90,7 +97,7 @@ export default function TenantsPage() {
   const handleCreate = async () => {
     setSubmitting(true);
     try {
-      const res = await provisionTenant({ idToken: await idToken(), ...form, country: form.country as any, plan: form.plan as any, billingCycle: form.billingCycle as any, paymentMethod: form.paymentMethod as any });
+      const res = await provisionTenant({ idToken: await idToken(), ...form, country: form.country as any, plan: form.plan as any, billingCycle: form.billingCycle as any, paymentMethod: form.paymentMethod as any, supportLevel: form.supportLevel as any });
       if (res.success) {
         toast({ title: 'Tenant creado', description: `Aprovisionado "${res.tenantId}".` });
         setCreateOpen(false);
@@ -501,6 +508,35 @@ export default function TenantsPage() {
                 </span>
               </label>
             </div>
+            <div className="col-span-2 grid grid-cols-2 gap-4 rounded-lg border bg-muted/30 p-3">
+              <div className="space-y-1">
+                <Label>Soporte</Label>
+                <Select value={form.supportLevel} onValueChange={(v) => setForm({ ...form, supportLevel: v, resellerUid: v === 'primario' ? '' : form.resellerUid })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="primario">Primario — lo da AXCYS</SelectItem>
+                    <SelectItem value="terciario">Terciario — lo da un reseller</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {form.supportLevel === 'terciario' && (
+                <div className="space-y-1">
+                  <Label>Reseller</Label>
+                  <Select value={form.resellerUid || undefined} onValueChange={(v) => setForm({ ...form, resellerUid: v })}>
+                    <SelectTrigger><SelectValue placeholder="Selecciona el reseller" /></SelectTrigger>
+                    <SelectContent>
+                      {resellers.map((r) => <SelectItem key={r.id} value={r.id}>{r.firstName} {r.lastName}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  {resellers.length === 0 && (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">No hay operadores tipo «reseller». Créalos en «Usuarios de plataforma».</p>
+                  )}
+                </div>
+              )}
+              <p className="col-span-2 text-xs text-muted-foreground">
+                El contacto de soporte sale de los usuarios de plataforma: AXCYS (primario) o el reseller elegido (terciario).
+              </p>
+            </div>
             <div className="space-y-1">
               <Label>Región de datos (nube)</Label>
               <Input value={form.locationId} onChange={(e) => setForm({ ...form, locationId: e.target.value })} placeholder={DEFAULT_LOCATION_ID} />
@@ -558,7 +594,7 @@ export default function TenantsPage() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)} disabled={submitting}>Cancelar</Button>
-            <Button onClick={handleCreate} disabled={submitting || !form.plan || form.displayName.trim().length < 2}>
+            <Button onClick={handleCreate} disabled={submitting || !form.plan || form.displayName.trim().length < 2 || (form.supportLevel === 'terciario' && !form.resellerUid)}>
               {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Crear
             </Button>
           </DialogFooter>

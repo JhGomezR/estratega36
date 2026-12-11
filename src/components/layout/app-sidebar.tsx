@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation"
 import { ChevronDown, MoreHorizontal } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { BrandFooter } from "./brand-footer"
 import { usePermissions } from "@/hooks/usePermissions"
 import { useAllowedModules } from "@/firebase"
 import { useSidebar } from "./sidebar-context"
@@ -292,6 +293,10 @@ export function AppSidebar({ logoUrl }: { logoUrl?: string }) {
             <SidebarSection key={section.title} section={section} />
           ))}
         </nav>
+
+        <div className="shrink-0 border-t border-sidebar-border py-3">
+          <BrandFooter compact={!isWide} />
+        </div>
       </aside>
     </>
   )

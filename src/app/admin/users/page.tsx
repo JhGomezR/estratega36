@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { collection } from 'firebase/firestore';
-import { Loader2, PlusCircle, Power, PowerOff } from 'lucide-react';
+import { Loader2, PlusCircle, Power, PowerOff, Pencil } from 'lucide-react';
 import { useAuth, useCollection, useDefaultDb, useMemoFirebase } from '@/firebase';
 import type { PlatformUser, PlatformRole } from '@/lib/types';
 import { Button } from '@/components/ui/button';
@@ -16,9 +16,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { usePagedSearch } from '@/hooks/use-paged-search';
 import { TableSearch, TablePagination } from '@/components/table-tools';
 import { useToast } from '@/hooks/use-toast';
-import { createPlatformUser, setPlatformUserStatus } from './actions';
+import { createPlatformUser, updatePlatformUser, setPlatformUserStatus } from './actions';
 
-const EMPTY = { firstName: '', lastName: '', email: '', password: '', roleId: '' };
+const EMPTY = { firstName: '', lastName: '', email: '', password: '', roleId: '', userType: 'axcys' as 'axcys' | 'reseller', phone: '' };
+
+const USER_TYPE_LABEL: Record<'axcys' | 'reseller', string> = { axcys: 'AXCYS', reseller: 'Reseller' };
 
 export default function PlatformUsersPage() {
   const auth = useAuth();
@@ -34,9 +36,13 @@ export default function PlatformUsersPage() {
   const [form, setForm] = React.useState({ ...EMPTY });
   const [submitting, setSubmitting] = React.useState(false);
 
+  const [editTarget, setEditTarget] = React.useState<PlatformUser | null>(null);
+  const [editForm, setEditForm] = React.useState({ firstName: '', lastName: '', userType: 'axcys' as 'axcys' | 'reseller', phone: '' });
+  const [savingEdit, setSavingEdit] = React.useState(false);
+
   const usersPaged = usePagedSearch(
     users ?? [],
-    (u) => `${u.firstName} ${u.lastName} ${u.email} ${roles?.find((r) => r.id === u.roleId)?.name || u.roleId}`,
+    (u) => `${u.firstName} ${u.lastName} ${u.email} ${u.phone || ''} ${USER_TYPE_LABEL[u.userType === 'reseller' ? 'reseller' : 'axcys']} ${roles?.find((r) => r.id === u.roleId)?.name || u.roleId}`,
     10
   );
 
@@ -55,6 +61,27 @@ export default function PlatformUsersPage() {
     } catch (e: any) {
       toast({ variant: 'destructive', title: 'Error', description: e.message });
     } finally { setSubmitting(false); }
+  };
+
+  const openEdit = (u: PlatformUser) => {
+    setEditTarget(u);
+    setEditForm({
+      firstName: u.firstName || '',
+      lastName: u.lastName || '',
+      userType: u.userType === 'reseller' ? 'reseller' : 'axcys',
+      phone: u.phone || '',
+    });
+  };
+  const saveEdit = async () => {
+    if (!editTarget) return;
+    setSavingEdit(true);
+    try {
+      const res = await updatePlatformUser({ idToken: await idToken(), uid: editTarget.id, ...editForm });
+      if (res.success) { toast({ variant: 'success', title: 'Operador actualizado' }); setEditTarget(null); }
+      else toast({ variant: 'destructive', title: 'Error', description: res.error });
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Error', description: e.message });
+    } finally { setSavingEdit(false); }
   };
 
   const toggle = async (u: PlatformUser) => {
@@ -82,22 +109,30 @@ export default function PlatformUsersPage() {
         <CardContent>
           {isLoading ? <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin" /></div> : (
             <Table>
-              <TableHeader><TableRow><TableHead>Nombre</TableHead><TableHead>Email</TableHead><TableHead>Rol</TableHead><TableHead>Estado</TableHead><TableHead className="text-right">Acciones</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Nombre</TableHead><TableHead>Email</TableHead><TableHead>Tipo</TableHead><TableHead>Teléfono</TableHead><TableHead>Rol</TableHead><TableHead>Estado</TableHead><TableHead className="text-right">Acciones</TableHead></TableRow></TableHeader>
               <TableBody>
-                {usersPaged.pageItems.map((u) => (
+                {usersPaged.pageItems.map((u) => {
+                  const type = u.userType === 'reseller' ? 'reseller' : 'axcys';
+                  return (
                   <TableRow key={u.id}>
                     <TableCell className="font-medium">{u.firstName} {u.lastName}</TableCell>
                     <TableCell>{u.email}</TableCell>
+                    <TableCell><Badge variant={type === 'reseller' ? 'secondary' : 'outline'}>{USER_TYPE_LABEL[type]}</Badge></TableCell>
+                    <TableCell className="text-sm">{u.phone || <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell>{roles?.find((r) => r.id === u.roleId)?.name || u.roleId}</TableCell>
                     <TableCell><Badge variant={u.status === 'activo' ? 'default' : 'outline'}>{u.status}</Badge></TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right space-x-1">
+                      <Button variant="ghost" size="icon" onClick={() => openEdit(u)} title="Editar operador">
+                        <Pencil className="h-4 w-4" />
+                      </Button>
                       <Button variant="ghost" size="icon" onClick={() => toggle(u)} title={u.status === 'activo' ? 'Desactivar' : 'Activar'}>
                         {u.status === 'activo' ? <PowerOff className="h-4 w-4" /> : <Power className="h-4 w-4" />}
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))}
-                {usersPaged.total === 0 && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">{usersPaged.query ? 'No se encontraron operadores.' : 'Sin operadores.'}</TableCell></TableRow>}
+                  );
+                })}
+                {usersPaged.total === 0 && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">{usersPaged.query ? 'No se encontraron operadores.' : 'Sin operadores.'}</TableCell></TableRow>}
               </TableBody>
             </Table>
           )}
@@ -115,6 +150,20 @@ export default function PlatformUsersPage() {
             <div className="space-y-1"><Label>Apellido</Label><Input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></div>
             <div className="space-y-1 col-span-2"><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
             <div className="space-y-1 col-span-2"><Label>Contraseña inicial</Label><Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
+            <div className="space-y-1">
+              <Label>Tipo de operador</Label>
+              <Select value={form.userType} onValueChange={(v) => setForm({ ...form, userType: v as 'axcys' | 'reseller' })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="axcys">AXCYS (soporte primario)</SelectItem>
+                  <SelectItem value="reseller">Reseller (soporte terciario)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Teléfono</Label>
+              <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="Opcional" />
+            </div>
             <div className="space-y-1 col-span-2">
               <Label>Rol de plataforma</Label>
               <Select value={form.roleId} onValueChange={(v) => setForm({ ...form, roleId: v })}>
@@ -126,6 +175,34 @@ export default function PlatformUsersPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={submitting}>Cancelar</Button>
             <Button onClick={create} disabled={submitting || !form.roleId}>{submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Crear</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!editTarget} onOpenChange={(o) => { if (!o) setEditTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Editar operador</DialogTitle>
+            <DialogDescription>{editTarget?.email} · email y rol no editables aquí.</DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1"><Label>Nombre</Label><Input value={editForm.firstName} onChange={(e) => setEditForm({ ...editForm, firstName: e.target.value })} /></div>
+            <div className="space-y-1"><Label>Apellido</Label><Input value={editForm.lastName} onChange={(e) => setEditForm({ ...editForm, lastName: e.target.value })} /></div>
+            <div className="space-y-1">
+              <Label>Tipo de operador</Label>
+              <Select value={editForm.userType} onValueChange={(v) => setEditForm({ ...editForm, userType: v as 'axcys' | 'reseller' })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="axcys">AXCYS (soporte primario)</SelectItem>
+                  <SelectItem value="reseller">Reseller (soporte terciario)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1"><Label>Teléfono</Label><Input value={editForm.phone} onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })} placeholder="Opcional" /></div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditTarget(null)} disabled={savingEdit}>Cancelar</Button>
+            <Button onClick={saveEdit} disabled={savingEdit || editForm.firstName.trim().length < 1}>{savingEdit && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Guardar</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

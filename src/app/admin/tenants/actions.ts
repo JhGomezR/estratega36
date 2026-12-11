@@ -48,6 +48,10 @@ const ProvisionInput = z.object({
   billingCycle: z.enum(['monthly', 'semiannual', 'annual']).default('monthly'),
   /** Método de cobro: efectivo (registro manual) o wompi (pasarela). Default efectivo. */
   paymentMethod: z.enum(['efectivo', 'wompi']).default('efectivo'),
+  /** Nivel de soporte: primario (AXCYS) o terciario (reseller). Default primario. */
+  supportLevel: z.enum(['primario', 'terciario']).default('primario'),
+  /** UID del reseller (platformUsers) cuando supportLevel === 'terciario'. */
+  resellerUid: z.string().optional(),
   /** Firestore location for the new database (must match project constraints). */
   locationId: z.string().min(2),
   adminEmail: z.string().email(),
@@ -78,7 +82,7 @@ function buildTenantRules(tenantId: string): string {
  * doc id (fails fast if it already exists).
  */
 export async function provisionTenant(
-  raw: ProvisionTenantInput
+  raw: z.input<typeof ProvisionInput>
 ): Promise<{ success: boolean; tenantId?: string; error?: string }> {
   let parsed: ProvisionTenantInput;
   let caller: { uid: string; email?: string } = { uid: '' };
@@ -136,6 +140,36 @@ export async function provisionTenant(
     status: 'al_dia',
   };
 
+  // Soporte: primario (AXCYS) o terciario (reseller). Si es terciario,
+  // denormalizamos el nombre del reseller (usuario de plataforma) para poder
+  // mostrarlo sin lecturas extra; validamos que exista y sea de tipo reseller.
+  let support: { level: 'primario' | 'terciario'; resellerUid?: string; resellerName?: string } = {
+    level: parsed.supportLevel,
+  };
+  if (parsed.supportLevel === 'terciario') {
+    const resellerUid = (parsed.resellerUid || '').trim();
+    // Endurecimiento: el UID viene del cliente y se usa como id de documento
+    // (platformUsers/{uid}). Validamos contra el formato de UID de Firebase Auth
+    // (alfanumérico, guion y guion bajo, 1–128) ANTES de construir la ruta, para
+    // descartar traversal/segmentos de ruta ("/", ".."), cadenas vacías o valores
+    // desproporcionados aunque Firestore ya rechace rutas inválidas.
+    if (!resellerUid || !/^[A-Za-z0-9_-]{1,128}$/.test(resellerUid)) {
+      return { success: false, error: 'Para soporte terciario debes elegir un reseller válido.' };
+    }
+    const resellerSnap = await adminDb.collection('platformUsers').doc(resellerUid).get();
+    const reseller = resellerSnap.exists
+      ? (resellerSnap.data() as { firstName?: string; lastName?: string; userType?: string })
+      : undefined;
+    if (!reseller || reseller.userType !== 'reseller') {
+      return { success: false, error: 'El reseller seleccionado no es válido.' };
+    }
+    support = {
+      level: 'terciario',
+      resellerUid,
+      resellerName: `${reseller.firstName || ''} ${reseller.lastName || ''}`.trim(),
+    };
+  }
+
   // 0) Register as provisioning so the UI can reflect progress.
   await tenantRef.set({
     displayName: parsed.displayName,
@@ -161,6 +195,7 @@ export async function provisionTenant(
     ...(typeof maxWhatsappPerMonth === 'number' ? { maxWhatsappPerMonth } : {}),
     billing,
     paymentMethod: parsed.paymentMethod,
+    support,
     databaseId,
     ownerUid: '',
     createdAt,

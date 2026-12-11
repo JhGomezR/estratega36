@@ -25,6 +25,7 @@ import { doc } from "firebase/firestore";
 import type { BrandingSettings } from "@/lib/types";
 import { reportLoginFailure } from "./actions";
 import { logAuditEvent } from "@/lib/audit-log-client";
+import { BrandFooter } from "@/components/layout/brand-footer";
 
 const loginFormSchema = z.object({
   email: z.string().email("El correo electrónico no es válido."),
@@ -240,6 +241,7 @@ export default function LoginPage() {
               </Button>
             </form>
           </Form>
+          <BrandFooter className="pt-4" />
         </div>
       </div>
       <div className="hidden lg:block lg:w-1/2 relative">

@@ -671,6 +671,19 @@ export type Tenant = WithId<{
      * Ausente = 'efectivo' (backward-compat y valor por defecto al crear).
      */
     paymentMethod?: 'efectivo' | 'wompi';
+    /**
+     * Nivel de soporte del tenant:
+     *  - 'primario': lo atiende AXCYS directamente.
+     *  - 'terciario': lo atiende un reseller (usuario de plataforma `userType: 'reseller'`).
+     * Ausente = 'primario' (backward-compat y valor por defecto al crear).
+     */
+    support?: {
+        level: 'primario' | 'terciario';
+        /** UID del reseller en `platformUsers` cuando `level === 'terciario'`. */
+        resellerUid?: string;
+        /** Nombre del reseller, denormalizado para mostrarlo sin lecturas extra. */
+        resellerName?: string;
+    };
     /** Último link de pago WOMPI generado para este tenant (para reenviar / reconciliar). */
     wompiPaymentLink?: {
         id: string;
@@ -741,6 +754,15 @@ export type PlatformUser = WithId<{
     roleId: string;
     avatar?: string;
     status: 'activo' | 'inactivo';
+    /**
+     * Tipo de operador:
+     *  - 'axcys': personal interno de AXCYS (soporte primario).
+     *  - 'reseller': revende/atiende tenants (soporte terciario).
+     * Ausente = 'axcys' (backward-compat).
+     */
+    userType?: 'axcys' | 'reseller';
+    /** Teléfono de contacto del operador (visible como contacto de soporte). */
+    phone?: string;
 }>;
 
 /**
