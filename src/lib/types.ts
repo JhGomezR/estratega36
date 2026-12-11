@@ -100,6 +100,24 @@ export type TenantLegalSettings = {
     acceptedByName?: string;
 };
 
+/**
+ * Documento `settings/support` replicado en la base del tenant. Lo lee la
+ * página /soporte del app del tenant para mostrar a quién contactar según el
+ * nivel de soporte del cliente (primario = AXCYS, terciario = reseller), sin
+ * tener que leer el Control Plane. Se siembra al aprovisionar el tenant.
+ */
+export type TenantSupportSettings = {
+    level: 'primario' | 'terciario';
+    /** Nombre visible del canal de soporte (AXCYS o nombre del reseller). */
+    name: string;
+    /** Razón social (solo soporte primario de AXCYS). */
+    legalName?: string;
+    email?: string;
+    phone?: string;
+    /** Sitio web (solo soporte primario de AXCYS). */
+    web?: string;
+};
+
 export type Voter = WithId<{
   firstName: string;
   lastName: string;

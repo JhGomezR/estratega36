@@ -29,6 +29,7 @@ import { adminPermissionsForModules, ALL_MODULE_KEYS } from '@/lib/role-permissi
 import { resyncTenantRoles } from '@/firebase/role-sync';
 import { seedDemoData } from '@/lib/demo-seed';
 import { seedTenantLegalFromCatalog } from '@/lib/legal/catalog-sync';
+import { buildTenantSupportDoc } from '@/lib/support';
 
 const ProvisionInput = z.object({
   idToken: z.string().min(1),
@@ -146,6 +147,9 @@ export async function provisionTenant(
   let support: { level: 'primario' | 'terciario'; resellerUid?: string; resellerName?: string } = {
     level: parsed.supportLevel,
   };
+  // Contacto denormalizado del reseller para replicar en la base del tenant
+  // (settings/support), que es lo que ve el app del tenant en /soporte.
+  let resellerContact: { name?: string; email?: string; phone?: string } | undefined;
   if (parsed.supportLevel === 'terciario') {
     const resellerUid = (parsed.resellerUid || '').trim();
     // Endurecimiento: el UID viene del cliente y se usa como id de documento
@@ -158,15 +162,27 @@ export async function provisionTenant(
     }
     const resellerSnap = await adminDb.collection('platformUsers').doc(resellerUid).get();
     const reseller = resellerSnap.exists
-      ? (resellerSnap.data() as { firstName?: string; lastName?: string; userType?: string })
+      ? (resellerSnap.data() as {
+          firstName?: string;
+          lastName?: string;
+          userType?: string;
+          email?: string;
+          phone?: string;
+        })
       : undefined;
     if (!reseller || reseller.userType !== 'reseller') {
       return { success: false, error: 'El reseller seleccionado no es válido.' };
     }
+    const resellerName = `${reseller.firstName || ''} ${reseller.lastName || ''}`.trim();
     support = {
       level: 'terciario',
       resellerUid,
-      resellerName: `${reseller.firstName || ''} ${reseller.lastName || ''}`.trim(),
+      resellerName,
+    };
+    resellerContact = {
+      name: resellerName,
+      ...(reseller.email ? { email: reseller.email } : {}),
+      ...(reseller.phone ? { phone: reseller.phone } : {}),
     };
   }
 
@@ -261,6 +277,13 @@ export async function provisionTenant(
       representativeName: parsed.representativeFullName,
       dataRegion: parsed.locationId,
     });
+
+    // Contacto de soporte replicado en la base del tenant: lo lee /soporte.
+    // Primario → AXCYS; terciario → datos denormalizados del reseller.
+    batch.set(
+      db.collection('settings').doc('support'),
+      buildTenantSupportDoc(parsed.supportLevel, resellerContact)
+    );
 
     await batch.commit();
 

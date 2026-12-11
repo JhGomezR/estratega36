@@ -9,6 +9,7 @@ import {
   FileText,
   GitFork,
   LayoutDashboard,
+  LifeBuoy,
   Lightbulb,
   ListChecks,
   Map,
@@ -232,6 +233,13 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/legal",
         label: "Legal",
         icon: Scale,
+      },
+      // Soporte: SIEMPRE visible. Muestra a quién contactar (AXCYS para soporte
+      // primario, o el reseller para soporte terciario).
+      {
+        href: "/soporte",
+        label: "Soporte",
+        icon: LifeBuoy,
       },
     ],
   },
