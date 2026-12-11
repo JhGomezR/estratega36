@@ -131,10 +131,6 @@ export function LegalDocumentsPanel({ onAccepted }: { onAccepted?: () => void })
         )}
       </div>
 
-      <div className="rounded-md border border-dashed bg-muted/20 p-3 text-xs text-muted-foreground">
-        Estos documentos son plantillas parametrizadas y <strong>no sustituyen la asesoría de un abogado local</strong> en cada país. La información tratada en la plataforma es de manejo especial y el responsable es exclusivamente el cliente.
-      </div>
-
       <div className="space-y-3">
         {sortedDocs.map((d) => (
           <LegalDocumentCard
