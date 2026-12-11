@@ -251,7 +251,7 @@ export default function UsersPage() {
           <div>
             <CardTitle>Lista de Usuarios</CardTitle>
             <CardDescription>
-              Usuarios con acceso a la plataforma EstrategaCRM.
+              Usuarios con acceso a la plataforma Estratega 360.
             </CardDescription>
           </div>
           <TableSearch value={usersPaged.query} onChange={usersPaged.setQuery} placeholder="Buscar por nombre, email o rol…" />

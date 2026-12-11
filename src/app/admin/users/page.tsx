@@ -20,7 +20,7 @@ import { createPlatformUser, updatePlatformUser, setPlatformUserStatus } from '.
 
 const EMPTY = { firstName: '', lastName: '', email: '', password: '', roleId: '', userType: 'axcys' as 'axcys' | 'reseller', phone: '', supportEmail: '', website: '' };
 
-const USER_TYPE_LABEL: Record<'axcys' | 'reseller', string> = { axcys: 'AXCYS', reseller: 'Reseller' };
+const USER_TYPE_LABEL: Record<'axcys' | 'reseller', string> = { axcys: 'AXCYS', reseller: 'Comercializador' };
 
 export default function PlatformUsersPage() {
   const auth = useAuth();
@@ -157,8 +157,8 @@ export default function PlatformUsersPage() {
               <Select value={form.userType} onValueChange={(v) => setForm({ ...form, userType: v as 'axcys' | 'reseller' })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="axcys">AXCYS (soporte primario)</SelectItem>
-                  <SelectItem value="reseller">Reseller (soporte terciario)</SelectItem>
+                  <SelectItem value="axcys">AXCYS (atención directa)</SelectItem>
+                  <SelectItem value="reseller">Comercializador autorizado</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -174,11 +174,11 @@ export default function PlatformUsersPage() {
               <>
                 <div className="space-y-1">
                   <Label>Correo de soporte</Label>
-                  <Input type="email" value={form.supportEmail} onChange={(e) => setForm({ ...form, supportEmail: e.target.value })} placeholder="soporte@reseller.com (opcional)" />
+                  <Input type="email" value={form.supportEmail} onChange={(e) => setForm({ ...form, supportEmail: e.target.value })} placeholder="soporte@comercializador.com (opcional)" />
                 </div>
                 <div className="space-y-1">
                   <Label>Sitio web</Label>
-                  <Input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="reseller.com (opcional)" />
+                  <Input value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} placeholder="comercializador.com (opcional)" />
                 </div>
               </>
             )}
@@ -211,8 +211,8 @@ export default function PlatformUsersPage() {
               <Select value={editForm.userType} onValueChange={(v) => setEditForm({ ...editForm, userType: v as 'axcys' | 'reseller' })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="axcys">AXCYS (soporte primario)</SelectItem>
-                  <SelectItem value="reseller">Reseller (soporte terciario)</SelectItem>
+                  <SelectItem value="axcys">AXCYS (atención directa)</SelectItem>
+                  <SelectItem value="reseller">Comercializador autorizado</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -228,11 +228,11 @@ export default function PlatformUsersPage() {
               <>
                 <div className="space-y-1">
                   <Label>Correo de soporte</Label>
-                  <Input type="email" value={editForm.supportEmail} onChange={(e) => setEditForm({ ...editForm, supportEmail: e.target.value })} placeholder="soporte@reseller.com (opcional)" />
+                  <Input type="email" value={editForm.supportEmail} onChange={(e) => setEditForm({ ...editForm, supportEmail: e.target.value })} placeholder="soporte@comercializador.com (opcional)" />
                 </div>
                 <div className="space-y-1">
                   <Label>Sitio web</Label>
-                  <Input value={editForm.website} onChange={(e) => setEditForm({ ...editForm, website: e.target.value })} placeholder="reseller.com (opcional)" />
+                  <Input value={editForm.website} onChange={(e) => setEditForm({ ...editForm, website: e.target.value })} placeholder="comercializador.com (opcional)" />
                 </div>
               </>
             )}

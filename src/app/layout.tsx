@@ -5,7 +5,7 @@ import { FirebaseClientProvider } from '@/firebase';
 import { BrandingHead } from '@/components/layout/branding-head';
 
 export const metadata: Metadata = {
-  title: 'EstrategaCRM',
+  title: 'Estratega 360',
   description: 'Gestión inteligente de campañas políticas.',
   // Icono por defecto (evita los 404 de /favicon.ico y /apple-touch-icon.png que
   // el navegador solicita automáticamente). El branding por tenant lo sobre-

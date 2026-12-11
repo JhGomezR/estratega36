@@ -514,27 +514,27 @@ export default function TenantsPage() {
                 <Select value={form.supportLevel} onValueChange={(v) => setForm({ ...form, supportLevel: v, resellerUid: v === 'primario' ? '' : form.resellerUid })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="primario">Primario — lo da AXCYS</SelectItem>
-                    <SelectItem value="terciario">Terciario — lo da un reseller</SelectItem>
+                    <SelectItem value="primario">Atención directa de AXCYS (primer nivel)</SelectItem>
+                    <SelectItem value="terciario">Comercializador autorizado (primer nivel)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               {form.supportLevel === 'terciario' && (
                 <div className="space-y-1">
-                  <Label>Reseller</Label>
+                  <Label>Comercializador autorizado</Label>
                   <Select value={form.resellerUid || undefined} onValueChange={(v) => setForm({ ...form, resellerUid: v })}>
-                    <SelectTrigger><SelectValue placeholder="Selecciona el reseller" /></SelectTrigger>
+                    <SelectTrigger><SelectValue placeholder="Selecciona el comercializador" /></SelectTrigger>
                     <SelectContent>
                       {resellers.map((r) => <SelectItem key={r.id} value={r.id}>{r.firstName} {r.lastName}</SelectItem>)}
                     </SelectContent>
                   </Select>
                   {resellers.length === 0 && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400">No hay operadores tipo «reseller». Créalos en «Usuarios de plataforma».</p>
+                    <p className="text-xs text-amber-600 dark:text-amber-400">No hay operadores tipo «comercializador». Créalos en «Usuarios de plataforma».</p>
                   )}
                 </div>
               )}
               <p className="col-span-2 text-xs text-muted-foreground">
-                El contacto de soporte sale de los usuarios de plataforma: AXCYS (primario) o el reseller elegido (terciario).
+                El contacto de soporte sale de los usuarios de plataforma: AXCYS (atención directa) o el comercializador autorizado elegido.
               </p>
             </div>
             <div className="space-y-1">

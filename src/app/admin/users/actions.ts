@@ -23,7 +23,7 @@ const websiteField = z
   .union([z.string().trim().max(200), z.literal('')])
   .optional()
   .refine((v) => !v || WEBSITE_RE.test(v), {
-    message: 'El sitio web no es válido (ej. reseller.com).',
+    message: 'El sitio web no es válido (ej. comercializador.com).',
   });
 
 /** Normaliza un sitio web: vacío → undefined; sin esquema → se antepone https://. */
@@ -54,7 +54,7 @@ const CreateInput = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['phone'],
-        message: 'El teléfono es obligatorio para un reseller.',
+        message: 'El teléfono es obligatorio para un comercializador.',
       });
     }
   });
@@ -120,7 +120,7 @@ const UpdateInput = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['phone'],
-        message: 'El teléfono es obligatorio para un reseller.',
+        message: 'El teléfono es obligatorio para un comercializador.',
       });
     }
   });

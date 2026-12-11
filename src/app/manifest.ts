@@ -8,8 +8,8 @@ import type { MetadataRoute } from 'next';
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'EstrategaCRM',
-    short_name: 'Estratega',
+    name: 'Estratega 360',
+    short_name: 'Estratega 360',
     description: 'Gestión inteligente de campañas políticas.',
     start_url: '/',
     display: 'standalone',

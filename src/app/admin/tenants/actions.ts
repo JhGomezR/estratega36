@@ -158,7 +158,7 @@ export async function provisionTenant(
     // descartar traversal/segmentos de ruta ("/", ".."), cadenas vacías o valores
     // desproporcionados aunque Firestore ya rechace rutas inválidas.
     if (!resellerUid || !/^[A-Za-z0-9_-]{1,128}$/.test(resellerUid)) {
-      return { success: false, error: 'Para soporte terciario debes elegir un reseller válido.' };
+      return { success: false, error: 'Para la atención por comercializador debes elegir un comercializador válido.' };
     }
     const resellerSnap = await adminDb.collection('platformUsers').doc(resellerUid).get();
     const reseller = resellerSnap.exists
@@ -173,7 +173,7 @@ export async function provisionTenant(
         })
       : undefined;
     if (!reseller || reseller.userType !== 'reseller') {
-      return { success: false, error: 'El reseller seleccionado no es válido.' };
+      return { success: false, error: 'El comercializador seleccionado no es válido.' };
     }
     const resellerName = `${reseller.firstName || ''} ${reseller.lastName || ''}`.trim();
     support = {
