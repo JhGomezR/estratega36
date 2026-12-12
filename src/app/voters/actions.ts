@@ -137,8 +137,11 @@ export async function saveVoter(
       // Alta: documento y teléfono son obligatorios (deben haber generado *Enc).
       if (!payload.idNumberEnc) throw new SaveVoterError('El número de documento es obligatorio.');
       if (!payload.phoneEnc) throw new SaveVoterError('El número de celular es obligatorio.');
+      // En un alta NO existe valor legacy en claro que purgar: se quitan los
+      // sentinelas `FieldValue.delete()` (no son válidos en un `set()` sin merge).
+      const { idNumber: _delId, phone: _delPhone, ...createPayload } = payload;
       const newRef = voters.doc();
-      tx.set(newRef, payload);
+      tx.set(newRef, createPayload);
       return newRef.id;
     });
 
