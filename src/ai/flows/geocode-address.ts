@@ -26,30 +26,30 @@ export type GeocodeAddressOutput = z.infer<typeof GeocodeAddressOutputSchema>;
 
 
 async function getGoogleMapsApiKey(): Promise<string> {
-    if (process.env.NODE_ENV === 'development') {
-        // In local development, use the environment variable directly
-        const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-        if (!apiKey) {
-            console.error('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY is not set for local development.');
-            throw new Error('API Key not configured for development');
-        }
-        return apiKey;
-    } else {
-        // In production (App Hosting), fetch from Secret Manager
-        const client = new SecretManagerServiceClient();
-        const secretName = 'projects/studio-8059115072-3707d/secrets/API_KEY_GOOGLE_MAPS/versions/latest';
+    // 1) Variable de entorno (despliegue en VPS/Docker y desarrollo local). Es la
+    //    vía principal: la llave vive en el `.env` del servidor. Se admite una
+    //    variable solo-servidor (`GOOGLE_MAPS_API_KEY`) y, por compatibilidad, la
+    //    pública usada por el mapa en el cliente.
+    const envKey = process.env.GOOGLE_MAPS_API_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
+    if (envKey) {
+        return envKey;
+    }
 
-        try {
-            const [version] = await client.accessSecretVersion({ name: secretName });
-            const payload = version.payload?.data?.toString();
-            if (!payload) {
-                throw new Error('Secret payload is empty.');
-            }
-            return payload;
-        } catch (error) {
-            console.error('Failed to access secret from Secret Manager:', error);
-            throw new Error('Could not retrieve API Key from Secret Manager.');
+    // 2) Fallback a Secret Manager (Firebase App Hosting / entornos GCP). Solo se
+    //    usa si no hay llave en el entorno.
+    const client = new SecretManagerServiceClient();
+    const secretName = 'projects/studio-8059115072-3707d/secrets/API_KEY_GOOGLE_MAPS/versions/latest';
+
+    try {
+        const [version] = await client.accessSecretVersion({ name: secretName });
+        const payload = version.payload?.data?.toString();
+        if (!payload) {
+            throw new Error('Secret payload is empty.');
         }
+        return payload;
+    } catch (error) {
+        console.error('Failed to access secret from Secret Manager:', error);
+        throw new Error('No hay llave de Google Maps: define GOOGLE_MAPS_API_KEY o NEXT_PUBLIC_GOOGLE_MAPS_API_KEY en el entorno.');
     }
 }
 

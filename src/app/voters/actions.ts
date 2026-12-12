@@ -26,6 +26,7 @@ import {
   normalizePhoneIndex,
 } from '@/lib/pii-crypto';
 import { maskIdNumberValue, maskPhoneValue } from '@/lib/pii-mask';
+import { logSystem } from '@/lib/central-log';
 
 type Imp = string | null | undefined;
 
@@ -144,8 +145,20 @@ export async function saveVoter(
     return { id: resultId };
   } catch (e: any) {
     if (e instanceof SaveVoterError) return { error: e.message };
-    console.error('saveVoter:', e?.message || e);
-    return { error: 'No se pudo guardar el votante.' };
+    // El DETALLE del fallo queda solo en los logs (nunca al usuario): se registra
+    // el evento completo en el log central para diagnóstico del administrador
+    // (p. ej. falta `PII_ENC_KEY` en un despliegue nuevo).
+    const message = typeof e?.message === 'string' ? e.message : String(e);
+    console.error('saveVoter:', message);
+    await logSystem('voter:save_failed', {
+      uid: ctx.uid,
+      tenantId: ctx.tenantId ?? null,
+      operation: input.id ? 'update' : 'create',
+      missingPiiKey: message.includes('PII_ENC_KEY'),
+      error: message,
+    });
+    // Al usuario: mensaje genérico, sin detalles internos.
+    return { error: 'No se pudo guardar el votante. Inténtalo de nuevo; si el problema persiste, contacta al soporte.' };
   }
 }
 

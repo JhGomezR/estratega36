@@ -55,6 +55,9 @@ services:
       NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: ${NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:-}
       # Secretos de runtime (server-side, NO NEXT_PUBLIC -> no requieren rebuild).
       MESSAGING_ENC_KEY: ${MESSAGING_ENC_KEY:-}
+      # Clave de cifrado a nivel de campo de la PII de votantes (documento/telefono).
+      # SIN esta variable, saveVoter falla al cifrar y NO se pueden registrar votantes.
+      PII_ENC_KEY: ${PII_ENC_KEY:-}
       CRON_SECRET: ${CRON_SECRET:-}
       # --- Modulo WhatsApp: Postgres + Evolution por la red interna `default` ---
       # DATABASE_URL apunta a la BD del modulo (estratega_wa) en el servicio postgres.
