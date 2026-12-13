@@ -29,6 +29,7 @@ import { adminPermissionsForModules, ALL_MODULE_KEYS } from '@/lib/role-permissi
 import { resyncTenantRoles } from '@/firebase/role-sync';
 import { seedDemoData } from '@/lib/demo-seed';
 import { seedTenantLegalFromCatalog } from '@/lib/legal/catalog-sync';
+import { seedTenantGeographyFromCatalog } from '@/lib/seed-tenant-geography';
 import { buildTenantSupportDoc } from '@/lib/support';
 
 const ProvisionInput = z.object({
@@ -310,6 +311,19 @@ export async function provisionTenant(
       );
     } catch (e: any) {
       console.error(`provisionTenant: no se pudo sembrar legal de "${tenantId}":`, e?.message);
+    }
+
+    // Sembrar la GEOGRAFÍA del tenant desde el catálogo global del país elegido
+    // (país → departamentos → ciudades con lat/lng). Best-effort: requiere que el
+    // país esté cargado en el catálogo (admin → Ubicación). El tenant solo podrá
+    // activar/desactivar; no crea ni borra.
+    try {
+      const geo = await seedTenantGeographyFromCatalog(db, parsed.country);
+      if (geo.seeded === 0 && !geo.skipped) {
+        console.warn(`provisionTenant: catálogo de "${parsed.country}" vacío o no cargado; geografía sin sembrar para "${tenantId}".`);
+      }
+    } catch (e: any) {
+      console.error(`provisionTenant: no se pudo sembrar geografía de "${tenantId}":`, e?.message);
     }
 
     // 5) Bind the admin user to this tenant via custom claims.

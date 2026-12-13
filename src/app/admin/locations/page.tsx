@@ -21,9 +21,10 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
 import {
-  listCountries, getCountry, createCountry, deleteCountry, importCities, setCountryActive, setCityActive, seedColombia,
+  listCountries, getCountry, createCountry, deleteCountry, importCities, setCountryActive, setCityActive, seedCountry,
   type CountrySummary, type CityInput,
 } from './actions';
+import { SEEDABLE_COUNTRIES } from '@/lib/country-seeds';
 
 const pick = (o: any, keys: string[]) => { for (const k of keys) if (o[k] != null && o[k] !== '') return o[k]; return undefined; };
 
@@ -108,11 +109,11 @@ export default function LocationsPage() {
     } finally { setBusy(false); }
   };
 
-  const doSeed = async () => {
+  const doSeed = async (countryId: string, label: string) => {
     setBusy(true);
     try {
-      const res = await seedColombia({ idToken: await idToken() });
-      if (res.success) { toast({ variant: 'success', title: 'Colombia cargada', description: `${res.count} municipios.` }); loadList(); }
+      const res = await seedCountry({ idToken: await idToken(), countryId });
+      if (res.success) { toast({ variant: 'success', title: `${label} cargado`, description: `${res.count} ubicaciones.` }); loadList(); }
       else toast({ variant: 'destructive', title: 'Error', description: res.error });
     } finally { setBusy(false); }
   };
@@ -194,8 +195,6 @@ export default function LocationsPage() {
     );
   }
 
-  const hasColombia = countries.some((c) => c.id === 'colombia');
-
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
@@ -204,8 +203,12 @@ export default function LocationsPage() {
           <p className="text-muted-foreground">Países y ciudades disponibles para asignar a tenants y ver en el mapa.</p>
         </div>
         {!selected && (
-          <div className="flex gap-2">
-            {!hasColombia && <Button variant="outline" onClick={doSeed} disabled={busy}><DownloadCloud className="mr-2 h-4 w-4" /> Cargar Colombia</Button>}
+          <div className="flex flex-wrap gap-2">
+            {SEEDABLE_COUNTRIES.filter((s) => !countries.some((c) => c.id === s.id)).map((s) => (
+              <Button key={s.id} variant="outline" onClick={() => doSeed(s.id, s.name)} disabled={busy}>
+                <DownloadCloud className="mr-2 h-4 w-4" /> Cargar {s.name}
+              </Button>
+            ))}
             <Button onClick={() => { setNewName(''); setCreateOpen(true); }}><Plus className="mr-2 h-4 w-4" /> Crear país</Button>
           </div>
         )}

@@ -1,0 +1,16 @@
+[
+  { "label": "Ahuachapán", "name": "Ahuachapán", "dept": "Ahuachapán", "lat": 13.9214, "lng": -89.8450 },
+  { "label": "Sensuntepeque", "name": "Sensuntepeque", "dept": "Cabañas", "lat": 13.8667, "lng": -88.6333 },
+  { "label": "Chalatenango", "name": "Chalatenango", "dept": "Chalatenango", "lat": 14.0333, "lng": -88.9333 },
+  { "label": "Cojutepeque", "name": "Cojutepeque", "dept": "Cuscatlán", "lat": 13.7167, "lng": -88.9333 },
+  { "label": "Santa Tecla", "name": "Santa Tecla", "dept": "La Libertad", "lat": 13.6769, "lng": -89.2797 },
+  { "label": "Zacatecoluca", "name": "Zacatecoluca", "dept": "La Paz", "lat": 13.5000, "lng": -88.8667 },
+  { "label": "La Unión", "name": "La Unión", "dept": "La Unión", "lat": 13.3369, "lng": -87.8439 },
+  { "label": "San Francisco Gotera", "name": "San Francisco Gotera", "dept": "Morazán", "lat": 13.6947, "lng": -88.1008 },
+  { "label": "San Miguel", "name": "San Miguel", "dept": "San Miguel", "lat": 13.4833, "lng": -88.1833 },
+  { "label": "San Salvador", "name": "San Salvador", "dept": "San Salvador", "lat": 13.6929, "lng": -89.2182 },
+  { "label": "San Vicente", "name": "San Vicente", "dept": "San Vicente", "lat": 13.6417, "lng": -88.7850 },
+  { "label": "Santa Ana", "name": "Santa Ana", "dept": "Santa Ana", "lat": 13.9942, "lng": -89.5597 },
+  { "label": "Sonsonate", "name": "Sonsonate", "dept": "Sonsonate", "lat": 13.7190, "lng": -89.7242 },
+  { "label": "Usulután", "name": "Usulután", "dept": "Usulután", "lat": 13.3500, "lng": -88.4500 }
+]

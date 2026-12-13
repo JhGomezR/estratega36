@@ -159,15 +159,25 @@ service cloud.firestore {
       allow delete: if hasPermission('voter:delete') && legalGateOk();
     }
 
+    // Geografía del tenant: la SIEMBRA la plataforma (Admin SDK) desde el catálogo
+    // global al crear la campaña. El tenant NO crea ni borra países/departamentos/
+    // ciudades; el país es fijo. Solo puede activar/desactivar departamentos y
+    // ciudades (cambiar únicamente el campo `status`).
+    function onlyStatusChanged() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && (request.resource.data.status == 'activo' || request.resource.data.status == 'inactivo');
+    }
     match /countries/{countryId} {
       allow read:  if hasPermission('city:read');
-      allow write: if (hasPermission('city:create') || hasPermission('city:update') || hasPermission('city:delete')) && legalGateOk();
+      allow create, update, delete: if false; // país fijo; lo gestiona la plataforma
       match /departments/{departmentId} {
-        allow read:  if hasPermission('city:read');
-        allow write: if (hasPermission('city:create') || hasPermission('city:update') || hasPermission('city:delete')) && legalGateOk();
+        allow read:   if hasPermission('city:read');
+        allow create, delete: if false;
+        allow update: if hasPermission('city:update') && legalGateOk() && onlyStatusChanged();
         match /cities/{cityId} {
-          allow read:  if hasPermission('city:read');
-          allow write: if (hasPermission('city:create') || hasPermission('city:update') || hasPermission('city:delete')) && legalGateOk();
+          allow read:   if hasPermission('city:read');
+          allow create, delete: if false;
+          allow update: if hasPermission('city:update') && legalGateOk() && onlyStatusChanged();
         }
       }
     }

@@ -12,10 +12,9 @@ import { requirePlatformPermission } from '@/firebase/claims';
 import { logPlatformAudit } from '@/lib/platform-audit';
 import { slugify } from '@/lib/slug';
 import { CO_CITIES } from '@/lib/co-cities';
-import municipios from '@/data/co-municipios.json';
+import { COUNTRY_SEEDS } from '@/lib/country-seeds';
 import type { LocationCity } from '@/lib/types';
 
-type Muni = { label: string; name: string; dept: string; lat: number; lng: number };
 export type CityInput = { name: string; lat: number; lng: number; dept?: string };
 export type CountrySummary = { id: string; name: string; active: boolean; count: number; activeCount: number };
 
@@ -157,19 +156,26 @@ export async function setCityActive(input: { idToken: string; countryId: string;
   }
 }
 
-/** Atajo: siembra Colombia con todos sus municipios. */
-export async function seedColombia(input: { idToken: string }): Promise<{ success: boolean; error?: string; count?: number }> {
+/** Siembra un país del catálogo base (Colombia, México, Argentina, El Salvador, Guatemala). */
+export async function seedCountry(input: { idToken: string; countryId: string }): Promise<{ success: boolean; error?: string; count?: number }> {
   try {
     const caller = await requirePlatformPermission(input.idToken, 'location:update');
-    const ref = adminDb.collection('locations').doc('colombia');
-    if ((await ref.get()).exists) return { success: false, error: 'Colombia ya está cargada.' };
-    const cities: LocationCity[] = (municipios as Muni[]).map((m) => ({ label: m.label, name: m.name, dept: m.dept, lat: m.lat, lng: m.lng, active: true }));
-    await ref.set({ name: 'Colombia', active: true, cities });
-    await logPlatformAudit(caller, 'location:seed', { country: 'colombia', count: cities.length });
+    const seed = COUNTRY_SEEDS[input.countryId];
+    if (!seed) return { success: false, error: 'No hay datos base para ese país.' };
+    const ref = adminDb.collection('locations').doc(input.countryId);
+    if ((await ref.get()).exists) return { success: false, error: `${seed.name} ya está cargado.` };
+    const cities: LocationCity[] = seed.data.map((m) => ({ label: m.label, name: m.name, dept: m.dept, lat: m.lat, lng: m.lng, active: true }));
+    await ref.set({ name: seed.name, active: true, cities });
+    await logPlatformAudit(caller, 'location:seed', { country: input.countryId, count: cities.length });
     return { success: true, count: cities.length };
   } catch (e: any) {
-    return { success: false, error: e?.message || 'No se pudo cargar Colombia.' };
+    return { success: false, error: e?.message || 'No se pudo cargar el país.' };
   }
+}
+
+/** Atajo retrocompatible: siembra Colombia con todos sus municipios. */
+export async function seedColombia(input: { idToken: string }): Promise<{ success: boolean; error?: string; count?: number }> {
+  return seedCountry({ idToken: input.idToken, countryId: 'colombia' });
 }
 
 /**
