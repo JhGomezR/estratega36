@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { GeoPicker, type LatLng } from '@/components/messaging/geo-picker';
-import { estimateSms, sendSmsAction, listMyMessages, type Audience, type SmsEstimate } from './actions';
+import { estimateSms, sendSmsAction, listMyMessages, reconcileMyMessages, type Audience, type SmsEstimate } from './actions';
 
 const STATUS_BADGE: Record<string, { label: string; className?: string; variant?: 'secondary' | 'outline' | 'destructive' }> = {
   queued: { label: 'En cola', className: 'bg-blue-600 text-white hover:bg-blue-600' },
@@ -97,7 +97,40 @@ export default function MessagingPage() {
     } finally { setLoadingHistory(false); }
   }, [toast]);
 
-  React.useEffect(() => { if (canView) { loadHistory(); refreshEstimate(); } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [canView]);
+  // «Actualizar»: primero CONCILIA el estado de los envíos pendientes con el
+  // operador (Inalambria) y luego recarga el historial, para que «En cola» pase
+  // a «Enviado»/«Fallido» según lo realmente procesado.
+  const refreshHistory = React.useCallback(async () => {
+    setLoadingHistory(true);
+    try {
+      const tk = await idToken();
+      const tid = getImpersonatedTenantId();
+      const rec = await reconcileMyMessages({ idToken: tk, impersonatedTenantId: tid });
+      if (rec.error) toast({ variant: 'destructive', title: 'Error', description: rec.error });
+      const res = await listMyMessages({ idToken: tk, impersonatedTenantId: tid, limit: 50 });
+      if (res.error) toast({ variant: 'destructive', title: 'Error', description: res.error });
+      else {
+        setMessages(res.messages || []);
+        if (rec.updated && rec.updated > 0) {
+          toast({ variant: 'success', title: 'Estado actualizado', description: `${rec.updated} envío(s) conciliado(s) con el operador.` });
+        }
+      }
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Error', description: e.message });
+    } finally { setLoadingHistory(false); }
+  }, [toast]);
+
+  React.useEffect(() => { if (canView) loadHistory(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [canView]);
+
+  // Actualiza la estimación (incl. nº de destinatarios) automáticamente al elegir la audiencia,
+  // sin tener que pulsar «Estimar». Se omite cuando falta el dato obligatorio (campaña o punto geo).
+  React.useEffect(() => {
+    if (!canView) return;
+    if (audienceType === 'campaign' && !campaignId) { setEstimate(null); return; }
+    if (audienceType === 'geo' && !geoCenter) { setEstimate(null); return; }
+    refreshEstimate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canView, audienceType, campaignId, geoCenter]);
 
   const send = async () => {
     if (!content.trim()) { toast({ variant: 'destructive', title: 'Mensaje vacío' }); return; }
@@ -163,6 +196,22 @@ export default function MessagingPage() {
                 </div>
               )}
             </div>
+
+            {/* Conteo de destinatarios en vivo según la audiencia elegida. */}
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {estimating ? (
+                <span className="inline-flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Calculando destinatarios…</span>
+              ) : estimate ? (
+                <>Se enviará a <strong className="text-foreground">{estimate.recipients.toLocaleString('es-CO')}</strong>{' '}
+                {estimate.recipients === 1 ? 'destinatario' : 'destinatarios'}
+                {estimate.geofenceRadiusKm != null ? ` dentro de ${estimate.geofenceRadiusKm} km` : ''}.
+                {estimate.recipients === 0 && ' Revisa que la audiencia tenga votantes con teléfono válido.'}</>
+              ) : audienceType === 'campaign' && !campaignId ? (
+                'Selecciona una campaña para ver cuántos destinatarios recibirán el mensaje.'
+              ) : audienceType === 'geo' && !geoCenter ? (
+                'Marca el punto de la geocerca para ver cuántos destinatarios recibirán el mensaje.'
+              ) : null}
+            </p>
 
             {audienceType === 'geo' && (
               <div className="space-y-2">
@@ -262,7 +311,7 @@ export default function MessagingPage() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div><CardTitle>Historial</CardTitle><CardDescription>Envíos recientes de este tenant.</CardDescription></div>
-          <Button variant="outline" size="sm" onClick={loadHistory} disabled={loadingHistory}>
+          <Button variant="outline" size="sm" onClick={refreshHistory} disabled={loadingHistory}>
             {loadingHistory ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />} Actualizar
           </Button>
         </CardHeader>

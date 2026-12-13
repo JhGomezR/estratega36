@@ -109,7 +109,7 @@ export interface JobStatus {
 
 /** Estado de un job async (para conciliación). */
 export async function getJob(apiKey: string, jobId: string): Promise<JobStatus | null> {
-  return call<JobStatus | null>(apiKey, `/messages/job/${jobId}`, { method: 'GET' });
+  return call<JobStatus | null>(apiKey, `/messages/job/${encodeURIComponent(jobId)}`, { method: 'GET' });
 }
 
 export interface Balance {

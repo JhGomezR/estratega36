@@ -9,7 +9,7 @@
  */
 
 import type { Query } from 'firebase-admin/firestore';
-import { getCallerContext, assertCan, type CallerContext } from '@/firebase/authz';
+import { getCallerContext, assertCan, can, type CallerContext } from '@/firebase/authz';
 import { adminDb } from '@/firebase/admin';
 import {
   getInalambriaApiKey,
@@ -19,6 +19,7 @@ import {
   InalambriaError,
 } from '@/lib/inalambria';
 import { countSms } from '@/lib/sms-segments';
+import { reconcilePendingForDb } from '@/lib/sms-reconcile';
 import { monthKeyTZ } from '@/lib/tz';
 import { logAudit } from '@/lib/audit-log';
 import { decryptPii } from '@/lib/pii-crypto';
@@ -341,6 +342,35 @@ export async function sendSmsAction(input: {
   );
 
   return { success: true, id: ref.id, jobId: result.mode === 'async' ? result.jobId : undefined };
+}
+
+/**
+ * Concilia los envíos pendientes (`queued`/`processing`) de ESTE tenant contra
+ * Inalambria: consulta cada `jobId` y actualiza el estado + el cupo real. Lo usa
+ * el botón «Actualizar» del historial para que refleje el estado del operador.
+ */
+export async function reconcileMyMessages(input: {
+  idToken: string;
+  impersonatedTenantId?: string | null;
+}): Promise<{ checked?: number; updated?: number; error?: string }> {
+  try {
+    const ctx = await getCallerContext(input.idToken, input.impersonatedTenantId);
+    assertCan(ctx, 'message:read');
+    requireTenant(ctx);
+    // La conciliación ajusta el cupo del tenant (operación propia del envío),
+    // así que solo la dispara quien puede enviar. Los usuarios de solo lectura
+    // ven el historial pero no provocan ajustes de cupo: no-op silencioso.
+    if (!can(ctx, 'message:create')) return { checked: 0, updated: 0 };
+    let apiKey: string;
+    try {
+      apiKey = await getInalambriaApiKey();
+    } catch {
+      return { checked: 0, updated: 0 }; // integración sin configurar → nada que conciliar
+    }
+    return await reconcilePendingForDb(ctx.db, apiKey);
+  } catch (e: any) {
+    return { error: e?.message || 'No se pudo conciliar el estado de los envíos.' };
+  }
 }
 
 /** Lista el historial de envíos del tenant (más recientes primero). */
